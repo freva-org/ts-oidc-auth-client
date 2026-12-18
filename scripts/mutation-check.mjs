@@ -612,8 +612,8 @@ const MUTATIONS = [
   {
     name: "topology 2/2: peer lifecycle does not invalidate the managed cache",
     file: "src/client.ts",
-    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    // A per-tab credential is this tab's own grant",
-    replace: "    // A per-tab credential is this tab's own grant",
+    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    if (!this.acknowledgeNoRevocation) {",
+    replace: "    if (!this.acknowledgeNoRevocation) {",
     test: "tests/lifecycle-topology.test.ts",
     only: "a server-managed storage whose clear() spares its cache is still invalidated",
   },
@@ -991,7 +991,7 @@ const MUTATIONS = [
   {
     name: "older managed pull replaces a newer result",
     file: "src/storage/serverManaged.ts",
-    find: "      // MUTATION ANCHOR: an older pull never replaces a newer result.\n      if (seq < this.committedSeq) return token;",
+    find: "      // MUTATION ANCHOR: an older pull never replaces a newer result.\n      if (seq < this.committedSeq) return this.cache;",
     replace: "      // MUTATION ANCHOR: an older pull never replaces a newer result.",
     test: "tests/managed-round-three.test.ts",
     only: "keeps the refresh result when a cold load finishes last",
@@ -1077,9 +1077,9 @@ const MUTATIONS = [
   {
     name: "a stuck logout ignores a peer logout of its session",
     file: "src/client.ts",
-    find: '      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.\n      if (this.pendingLogout && this.pendingLogout.owned.includes(message.sessionVersion ?? "")) {',
+    find: '      // MUTATION ANCHOR: a peer\'s completed logout of the same session resolves a stuck one.\n      if (this.pendingLogout?.owned.includes(message.sessionVersion ?? "")) {',
     replace:
-      "      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.\n      if (false) {",
+      "      // MUTATION ANCHOR: a peer's completed logout of the same session resolves a stuck one.\n      if (false) {",
     test: "tests/session-ownership.test.ts",
     only: "a logout that could not read completes once a peer logged out the same session",
   },
@@ -1091,6 +1091,40 @@ const MUTATIONS = [
       "    // MUTATION ANCHOR: peer clears hold the write lock.\n    const cleared = step();",
     test: "tests/session-ownership.test.ts",
     only: "a peer's clear does not remove a login another tab is storing",
+  },
+  {
+    name: "terminal logout reports before the first clear settles",
+    file: "src/client.ts",
+    find: "      // MUTATION ANCHOR: the terminal message waits for the first clear.\n      void (tracked?.done ?? Promise.resolve())",
+    replace:
+      "      // MUTATION ANCHOR: the terminal message waits for the first clear.\n      void Promise.resolve()",
+    test: "tests/round-four.test.ts",
+    only: "waits for the other tab's own revocation before signaling completion (503)",
+  },
+  {
+    name: "an empty snapshot makes a retry unrecoverable",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.\n    const unrecoverable = earlierReadFailed && !capturedNow && !peerConfirmed && !snapshotFailed;",
+    replace:
+      "    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.\n    const unrecoverable = retry !== null && !capturedNow && !peerConfirmed && !snapshotFailed;",
+    test: "tests/round-four.test.ts",
+    only: "accepts a confirmed retry with bff",
+  },
+  {
+    name: "superseded managed pull hands back its older token",
+    file: "src/storage/serverManaged.ts",
+    find: "      if (seq < this.committedSeq) return this.cache;",
+    replace: "      if (seq < this.committedSeq) return token;",
+    test: "tests/round-four.test.ts",
+    only: "a late initial pull does not dispatch a superseded bearer",
+  },
+  {
+    name: "peer logout leaves this tab's managed bearer",
+    file: "src/client.ts",
+    find: "    if (cached && !this.acknowledgeNoRevocation) own.push(cached);",
+    replace: "",
+    test: "tests/round-four.test.ts",
+    only: "accounts for the peer's distinct cached bearer before reporting logout",
   },
 ];
 

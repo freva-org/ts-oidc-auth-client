@@ -363,8 +363,9 @@ export class ServerManagedStorage implements TokenStorage {
         if (token) this.reportDiscardedMint(token);
         return null;
       }
+      // A newer pull already answered: its result is the one to use.
       // MUTATION ANCHOR: an older pull never replaces a newer result.
-      if (seq < this.committedSeq) return token;
+      if (seq < this.committedSeq) return this.cache;
       this.committedSeq = seq;
       this.cache = token;
       return token;

@@ -266,6 +266,8 @@ interface PeerOperation {
   epoch: number;
   /** True once its local clear has resolved one way or the other. */
   settled: boolean;
+  /** Its clear and revocations; the terminal message waits for this. */
+  done?: Promise<void>;
 }
 
 /**
@@ -1747,8 +1749,10 @@ export class PyOidcAuthClient {
     startedAt: number;
     /** Session versions this logout set out to end. */
     owned: string[];
-    /** Whether the credential being ended was ever read for revocation. */
-    captured: boolean;
+    /** A failed read left the credential being ended unaccounted for. */
+    unresolvedRead: boolean;
+    /** A peer completed a logout of one of these sessions. */
+    peerConfirmed: boolean;
   } | null = null;
 
   /**
@@ -2363,12 +2367,22 @@ export class PyOidcAuthClient {
       if (v && !retry) owned.add(v);
     }
     if (degradedSnapshot && this.degradedFrom && !retry) owned.add(this.degradedFrom);
-    const captured =
-      (retry?.captured ?? false) || invalidate.some((tok) => owned.has(tok.sessionVersion));
-    this.pendingLogout = { operationId, startedAt, owned: [...owned], captured };
-    // The credential being ended was never read and storage now holds another
-    // login: nothing is left to revoke it with.
-    const unrecoverable = retry !== null && !captured && !snapshotFailed;
+    const capturedNow = invalidate.some((tok) => owned.has(tok.sessionVersion));
+    const peerConfirmed = retry?.peerConfirmed ?? false;
+    // Only a read that FAILED leaves the credential unaccounted for; an empty
+    // snapshot (no browser credential, as with bff) never does.
+    const earlierReadFailed = retry?.unresolvedRead ?? false;
+    this.pendingLogout = {
+      operationId,
+      startedAt,
+      owned: [...owned],
+      unresolvedRead: snapshotFailed || (earlierReadFailed && !capturedNow && !peerConfirmed),
+      peerConfirmed,
+    };
+    // The credential being ended was never read, and it is gone from storage
+    // without a peer having confirmed it ended that session.
+    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.
+    const unrecoverable = earlierReadFailed && !capturedNow && !peerConfirmed && !snapshotFailed;
     const endingSessionVersion =
       activeToken?.sessionVersion ?? retry?.owned[0] ?? this.currentSessionVersion ?? undefined;
     // Nothing was cleared after a failed read: peers must keep the only copy
@@ -3601,10 +3615,15 @@ export class PyOidcAuthClient {
     ending?: string,
     issuedBefore?: number,
   ): Promise<StoredToken[]> {
-    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
     // A per-tab credential is this tab's own grant; the peer's logout did not
     // revoke it, so this tab does.
     const own: StoredToken[] = [];
+    // A managed bearer is minted per tab: collect it before dropping the cache.
+    // MUTATION ANCHOR: peer logout revokes this tab's managed bearer.
+    const cached =
+      this.lifecycleIdentity === "managed-bearer" ? this.serverManaged()?.peek?.() : null;
+    if (cached && !this.acknowledgeNoRevocation) own.push(cached);
+    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
     if (!this.acknowledgeNoRevocation) {
       // A memory-only copy is known to this tab alone.
       // MUTATION ANCHOR: peer logout revokes the memory copy.
@@ -3669,11 +3688,6 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: stale session-cleared rejection.
       if (!this.messageTargetsThisSession(message)) return;
       if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
-      // A peer that ends the session this tab's logout was ending has the credential.
-      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.
-      if (this.pendingLogout && this.pendingLogout.owned.includes(message.sessionVersion ?? "")) {
-        this.pendingLogout.captured = true;
-      }
       // MUTATION ANCHOR: peer logout cancels earlier logins.
       if (message.reason === "user-logout") this.cancelLoginsBefore(message.startedAt);
       const owned = this.gate.block();
@@ -3690,7 +3704,7 @@ export class PyOidcAuthClient {
       // Routed through the SAME queue as persistence and logout clearing, so a
       // peer clear cannot interleave with a save that is already in flight.
       const issuedBefore = message.reason === "user-logout" ? message.startedAt : undefined;
-      void this.peerClear(mirror, message.sessionVersion, issuedBefore)
+      op.done = this.peerClear(mirror, message.sessionVersion, issuedBefore)
         .then(() => {
           this.gate.endPendingOp();
           op.settled = true;
@@ -3725,6 +3739,11 @@ export class PyOidcAuthClient {
       // is about the session we are actually in.
       if (!tracked && !this.messageTargetsThisSession(message)) return;
       if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
+      // A peer's COMPLETED logout of a session this tab's logout was ending.
+      // MUTATION ANCHOR: a peer's completed logout of the same session resolves a stuck one.
+      if (this.pendingLogout?.owned.includes(message.sessionVersion ?? "")) {
+        this.pendingLogout.peerConfirmed = true;
+      }
       // MUTATION ANCHOR: terminal logout cancels earlier logins.
       if (message.reason === "user-logout") this.cancelLoginsBefore(message.startedAt);
       const held = tracked?.block ?? this.gate.block();
@@ -3737,11 +3756,15 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: the terminal message is a real invalidation.
       // For a tab that MISSED `session-cleared` this is the only chance to
       // drop the credential, so reaching here must actually clear storage.
-      void this.clearForTerminalLifecycle(
-        mirror,
-        message.sessionVersion,
-        message.reason === "user-logout" ? message.startedAt : undefined,
-      )
+      // MUTATION ANCHOR: the terminal message waits for the first clear.
+      void (tracked?.done ?? Promise.resolve())
+        .then(() =>
+          this.clearForTerminalLifecycle(
+            mirror,
+            message.sessionVersion,
+            message.reason === "user-logout" ? message.startedAt : undefined,
+          ),
+        )
         .then(() => {
           this.gate.endPendingOp();
           if (epoch !== this.peerEpoch) {
