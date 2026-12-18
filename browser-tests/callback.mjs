@@ -45,7 +45,7 @@ const results = await eachBrowser(async (browser) => {
     async ({ A, ISS }) => {
       const mod = await import(`${A}/dist/index.js`);
       const mk = () =>
-        new mod.PyOidcAuthClient({
+        new mod.OidcAuthClient({
           authBaseUrl: `${A}/auth/v2`,
           redirectUri: `${A}/cb?tenant=a`,
           storage: new mod.MemoryStorage(),

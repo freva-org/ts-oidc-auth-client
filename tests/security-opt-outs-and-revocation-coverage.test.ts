@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   RevocationError,
   ServerManagedStorage,
   type AuthConfig,
@@ -32,7 +32,7 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: REDIRECT,
     crossTab: false,

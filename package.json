@@ -18,7 +18,6 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "docs/SPEC.md",
     "README.md",
     "LICENSE"
   ],
@@ -35,7 +34,6 @@
     "test:browser:strict": "BROWSER_STRICT=1 npm run test:browser",
     "check:bytes": "node scripts/check-bytes.mjs",
     "check:mutations": "node scripts/mutation-runner.selftest.mjs && node scripts/mutation-check.mjs",
-    "manifest:refresh": "node scripts/write-src-manifest.mjs",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -1,9 +1,7 @@
-// Drop into tests/ and run npm test -- tests/round-four.test.ts.
-// All HTTP responses and cross-tab messages are local fixtures.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   fingerprint,
   type AuthEvent,
@@ -16,7 +14,7 @@ const origin = "https://api.test";
 const logoutEndpoint = origin + "/logout";
 const csrf = { headerName: "X-CSRF", token: "fixture" };
 const end = { localOnly: true };
-const created: PyOidcAuthClient[] = [];
+const created: OidcAuthClient[] = [];
 let restore: () => void;
 beforeEach(() => {
   restore = installFakeBroadcastChannel();
@@ -57,7 +55,7 @@ function setup(
   crossTab = false,
 ) {
   const events: AuthEvent["type"][] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     storage,
     authBaseUrl: origin + "/auth",
     redirectUri: "https://app.test/cb",

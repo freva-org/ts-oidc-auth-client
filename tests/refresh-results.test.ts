@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   type AuthEvent,
   type TokenStorage,
@@ -19,7 +19,7 @@ const NOW = Math.floor(Date.now() / 1000);
 const BASE = "https://api.test/auth";
 const API = "https://api.test/data";
 const MINT = "https://api.test/mint";
-const clients: PyOidcAuthClient[] = [];
+const clients: OidcAuthClient[] = [];
 afterEach(() => {
   for (const c of clients.splice(0)) c.destroy();
 });
@@ -35,7 +35,7 @@ function client(storage: TokenStorage, reply: (url: string) => Response) {
     });
     return reply(view.url);
   }) as typeof fetch;
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "https://app.test/cb",
     crossTab: false,

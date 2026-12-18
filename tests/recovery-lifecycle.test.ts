@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   type AuthConfig,
   type AuthEvent,
   type StoredToken,
@@ -42,7 +42,7 @@ function gate(): { promise: Promise<void>; release: () => void; fail: (e?: unkno
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "http://app.test/cb",
     crossTab: false,

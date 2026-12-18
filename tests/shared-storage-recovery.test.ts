@@ -1,8 +1,6 @@
-// Drop into tests/ and run npm test -- tests/ownership-round-three.test.ts.
-// Synthetic responses only. No account or running broker is required.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  PyOidcAuthClient,
+  OidcAuthClient,
   type AuthEvent,
   type StoredToken,
   type TokenStorage,
@@ -19,7 +17,7 @@ import {
 const now = 1700000000;
 const base = "https://api.test/auth";
 
-const clients: PyOidcAuthClient[] = [];
+const clients: OidcAuthClient[] = [];
 let restore: () => void;
 
 beforeEach(() => {
@@ -82,7 +80,7 @@ function shared() {
 
 function setup(storage: TokenStorage, reply: (url: string, init: RequestInit) => Response) {
   const events: AuthEvent["type"][] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: base,
     redirectUri: "https://app.test/cb",
     now: () => now,

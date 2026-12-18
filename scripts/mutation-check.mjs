@@ -735,7 +735,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "          // MUTATION ANCHOR: empty re-load validation.\n          this.assertLease(lease);",
     replace: "          // MUTATION ANCHOR: empty re-load validation.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "leaves the new login alone when its delayed re-read comes back empty",
   },
   {
@@ -743,7 +743,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '    if (this.lifecycleIdentity !== "shared-credential") return false;',
     replace: "",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "does not adopt a newer token of the same subject from per-tab storage",
   },
   {
@@ -751,7 +751,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    if (latest.expiresAt <= current.expiresAt) return false;",
     replace: "",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "does not adopt an older token or another subject from shared storage",
   },
   {
@@ -759,7 +759,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    return sameLogin(current, latest);",
     replace: "    return true;",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "does not adopt an older token or another subject from shared storage",
   },
   {
@@ -767,7 +767,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '    if (request.mode === "no-cors") {',
     replace: "    if (false) {",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "refuses no-cors before sending anything",
   },
   {
@@ -775,7 +775,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "      !callerOwnsAuthorization &&\n",
     replace: "",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "does not rotate its own token for a 401 on the caller's Authorization",
   },
   {
@@ -783,7 +783,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "            // MUTATION ANCHOR: failed logout snapshot.\n            snapshotFailed = true;",
     replace: "            // MUTATION ANCHOR: failed logout snapshot.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "reports an incomplete logout, keeps the credential and revokes it on retry",
   },
   {
@@ -791,7 +791,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    // MUTATION ANCHOR: logout ends the pending login.\n    this.removeSession(this.txnKey());\n    this.removeSession(this.nextKey());",
     replace: "    // MUTATION ANCHOR: logout ends the pending login.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "a login started before logout cannot complete after it",
   },
   {
@@ -799,7 +799,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "      // MUTATION ANCHOR: stale return path cleared on login.\n      this.removeSession(this.nextKey());",
     replace: "      // MUTATION ANCHOR: stale return path cleared on login.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "a login without next drops an earlier return path",
   },
   {
@@ -807,7 +807,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    // MUTATION ANCHOR: userinfo decoded after logout.\n    this.assertLease(lease);",
     replace: "    // MUTATION ANCHOR: userinfo decoded after logout.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "userinfo does not return a profile decoded after logout",
   },
   {
@@ -815,7 +815,7 @@ const MUTATIONS = [
     file: "src/storage/serverManaged.ts",
     find: "      // MUTATION ANCHOR: no token pull after a clear.\n      if (this.epoch !== startedAt) return { token: null };",
     replace: "      // MUTATION ANCHOR: no token pull after a clear.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "sends no token request once a clear happened during the CSRF lookup",
   },
   {
@@ -824,7 +824,7 @@ const MUTATIONS = [
     find: '    // MUTATION ANCHOR: absolute callback cleanup URL.\n    history.replaceState(history.state, "", u.href);',
     replace:
       '    // MUTATION ANCHOR: absolute callback cleanup URL.\n    history.replaceState(history.state, "", u.pathname + u.search + u.hash);',
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "replaces the address with an absolute same-origin URL",
   },
   {
@@ -832,7 +832,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '    // MUTATION ANCHOR: peer logout revokes per-tab credentials.\n    if (this.lifecycleIdentity === "per-tab" && !this.acknowledgeNoRevocation) {',
     replace: "    // MUTATION ANCHOR: peer logout revokes per-tab credentials.\n    if (false) {",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "a peer's logout makes this tab revoke its own credential",
   },
   {
@@ -845,7 +845,7 @@ const MUTATIONS = [
           "    // MUTATION ANCHOR: expiry broadcast follows the sharing model.\n    return true;",
       },
     ],
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "a peer's rejected refresh leaves this tab's own credential alone",
   },
   {
@@ -853,7 +853,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '        // MUTATION ANCHOR: unauthenticated JWKS probe.\n        credentials: "omit",',
     replace: "        // MUTATION ANCHOR: unauthenticated JWKS probe.",
-    test: "tests/review-regressions.test.ts",
+    test: "tests/regressions.test.ts",
     only: "probes JWKS without cookies",
   },
   {
@@ -878,7 +878,7 @@ const MUTATIONS = [
     find: "        // MUTATION ANCHOR: rejected refresh keeps another login.\n        if (latest && this.sharesCredential() && !sameLogin(current, latest)) {",
     replace:
       "        // MUTATION ANCHOR: rejected refresh keeps another login.\n        if (false) {",
-    test: "tests/round-two.test.ts",
+    test: "tests/shared-storage-retry.test.ts",
     only: "keeps a different login after a late refresh returns 401",
   },
   {
@@ -887,7 +887,7 @@ const MUTATIONS = [
     find: "          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (expectStored !== undefined && base !== expectStored) {",
     replace:
       "          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (false) {",
-    test: "tests/round-two.test.ts",
+    test: "tests/shared-storage-retry.test.ts",
     only: "keeps a different login after a late refresh returns 200",
   },
   {
@@ -920,7 +920,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    // MUTATION ANCHOR: failed snapshot is not announced.\n    if (!snapshotFailed) {",
     replace: "    // MUTATION ANCHOR: failed snapshot is not announced.\n    if (true) {",
-    test: "tests/round-two.test.ts",
+    test: "tests/shared-storage-retry.test.ts",
     only: "still revokes on retry if the first shared snapshot failed",
   },
   {
@@ -928,7 +928,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '          if (!this.credentials.hasPending()) this.emit({ type: "logout", localOnly: true });',
     replace: '          this.emit({ type: "logout", localOnly: true });',
-    test: "tests/round-two.test.ts",
+    test: "tests/shared-storage-retry.test.ts",
     only: "reports completion only after this tab's revocation succeeds (503)",
   },
   {
@@ -993,7 +993,7 @@ const MUTATIONS = [
     file: "src/storage/serverManaged.ts",
     find: "      // MUTATION ANCHOR: an older pull never replaces a newer result.\n      if (seq < this.committedSeq) return this.cache;",
     replace: "      // MUTATION ANCHOR: an older pull never replaces a newer result.",
-    test: "tests/managed-round-three.test.ts",
+    test: "tests/managed-refresh.test.ts",
     only: "keeps the refresh result when a cold load finishes last",
   },
   {
@@ -1001,7 +1001,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: '        // MUTATION ANCHOR: custom managed adapters refresh by clear and load.\n        await this.runStorageMutation(() => this.storage.clear("manual"));',
     replace: "        // MUTATION ANCHOR: custom managed adapters refresh by clear and load.",
-    test: "tests/managed-round-three.test.ts",
+    test: "tests/managed-refresh.test.ts",
     only: "still refreshes existing managed adapters using the public TokenStorage interface",
   },
   {
@@ -1010,7 +1010,7 @@ const MUTATIONS = [
     find: "        // MUTATION ANCHOR: memory recovery compares against its divergence point.\n        this.degraded\n          ? this.sharesCredential()\n            ? this.degradedFrom\n            : undefined\n          : current.sessionVersion,",
     replace:
       "        // MUTATION ANCHOR: memory recovery compares against its divergence point.\n        this.degraded ? undefined : current.sessionVersion,",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "keeps the right login when writes recover (replacement = true)",
   },
   {
@@ -1019,7 +1019,7 @@ const MUTATIONS = [
     find: "          // MUTATION ANCHOR: a memory copy follows the shared login it came from.\n          (this.degraded !== null && message.sessionVersion === this.degradedFrom)",
     replace:
       "          // MUTATION ANCHOR: a memory copy follows the shared login it came from.\n          false",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "retires the memory copy when a peer logs out the original shared login",
   },
   {
@@ -1027,7 +1027,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "      // MUTATION ANCHOR: peer logout revokes the memory copy.\n      if (mirror) own.push(mirror);",
     replace: "      // MUTATION ANCHOR: peer logout revokes the memory copy.",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "retires the memory copy when a peer logs out the original shared login",
   },
   {
@@ -1044,7 +1044,7 @@ const MUTATIONS = [
     find: "        // MUTATION ANCHOR: an unstored callback credential is accounted for.\n        if (this.credentials.wasDrained(handle)) this.credentials.release(handle);\n        else await this.disownOrphanCredential(handle, token);",
     replace:
       "        // MUTATION ANCHOR: an unstored callback credential is accounted for.\n        await this.disownOrphanCredential(handle, token);",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "a peer logout accounts for a callback result queued for the write lock",
   },
   {
@@ -1053,7 +1053,7 @@ const MUTATIONS = [
     find: "            // MUTATION ANCHOR: a logout retry only takes the login it started for.\n            if (active && retry && !owned.has(active.sessionVersion)) {",
     replace:
       "            // MUTATION ANCHOR: a logout retry only takes the login it started for.\n            if (false) {",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "a retry after a failed revoke does not remove a later login",
   },
   {
@@ -1062,7 +1062,7 @@ const MUTATIONS = [
     find: "                // MUTATION ANCHOR: logout keeps a login written during its snapshot.\n                if (now !== active.sessionVersion) foreign = true;",
     replace:
       "                // MUTATION ANCHOR: logout keeps a login written during its snapshot.",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "preserves a replacement written during an asynchronous logout snapshot",
   },
   {
@@ -1071,7 +1071,7 @@ const MUTATIONS = [
     find: "    // MUTATION ANCHOR: an unrecoverable credential is not a completed logout.\n    if (unrecoverable) {",
     replace:
       "    // MUTATION ANCHOR: an unrecoverable credential is not a completed logout.\n    if (false) {",
-    test: "tests/ownership-round-three.test.ts",
+    test: "tests/shared-storage-recovery.test.ts",
     only: "a retry after a failed read does not remove a later login",
   },
   {
@@ -1098,7 +1098,7 @@ const MUTATIONS = [
     find: "    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.\n    const unrecoverable = earlierReadFailed && !capturedNow && !peerConfirmed && !snapshotFailed;",
     replace:
       "    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.\n    const unrecoverable = retry !== null && !capturedNow && !peerConfirmed && !snapshotFailed;",
-    test: "tests/round-four.test.ts",
+    test: "tests/logout-recovery.test.ts",
     only: "accepts a confirmed retry with bff",
   },
   {
@@ -1106,7 +1106,7 @@ const MUTATIONS = [
     file: "src/storage/serverManaged.ts",
     find: "      if (seq < this.committedSeq) return this.cache;",
     replace: "      if (seq < this.committedSeq) return token;",
-    test: "tests/round-four.test.ts",
+    test: "tests/logout-recovery.test.ts",
     only: "a late initial pull does not dispatch a superseded bearer",
   },
   {
@@ -1114,7 +1114,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    if (cached && !this.acknowledgeNoRevocation) own.push(cached);",
     replace: "",
-    test: "tests/round-four.test.ts",
+    test: "tests/logout-recovery.test.ts",
     only: "accounts for the peer's distinct cached bearer before reporting logout",
   },
   {
@@ -1130,7 +1130,7 @@ const MUTATIONS = [
     file: "scripts/push-release-tag.mjs",
     find: '      if (json?.error?.code === "E404") return expectPublished ? undefined : { absent: true };',
     replace: '      if (json?.error?.code === "E404") return { absent: true };',
-    test: "tests/verification-round-four.test.ts",
+    test: "tests/release-tag.test.ts",
     only: "allows registry metadata to catch up",
   },
   {
@@ -1138,7 +1138,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "        // MUTATION ANCHOR: peer completion waits for all peer work.\n        .then(() => this.settlePeerWork())",
     replace: "        // MUTATION ANCHOR: peer completion waits for all peer work.",
-    test: "tests/round-five.test.ts",
+    test: "tests/logout-completion.test.ts",
     only: "withholds completion until revocation succeeds (second logout in initiating tab)",
   },
   {
@@ -1146,7 +1146,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find: "    // MUTATION ANCHOR: local logout waits for peer work.\n    await this.settlePeerWork();",
     replace: "    // MUTATION ANCHOR: local logout waits for peer work.",
-    test: "tests/round-five.test.ts",
+    test: "tests/logout-completion.test.ts",
     only: "withholds completion until revocation succeeds (second logout in receiving tab)",
   },
   {
@@ -1154,7 +1154,7 @@ const MUTATIONS = [
     file: "src/storage/serverManaged.ts",
     find: "      if (transient && this.epoch === startedAt && seq < this.committedSeq && this.cache) {",
     replace: "      if (false) {",
-    test: "tests/round-five.test.ts",
+    test: "tests/logout-completion.test.ts",
     only: "uses the committed result when the earlier pull finishes with 503",
   },
 ];

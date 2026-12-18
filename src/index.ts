@@ -1,4 +1,4 @@
-export { PyOidcAuthClient } from "./client.js";
+export { OidcAuthClient, PyOidcAuthClient } from "./client.js";
 export { MemoryStorage } from "./storage/memory.js";
 export {
   ServerManagedStorage,

@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   type AuthConfig,
   type AuthEvent,
@@ -23,7 +23,7 @@ const BASE = "https://api.test/api/freva-nextgen/auth/v2";
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "http://app.test/cb",
     crossTab: false,
@@ -40,7 +40,7 @@ describe("configuration coercion and request integrity", () => {
   it("string 'false' enables allowInsecureTransport", () => {
     let ok = true;
     try {
-      new PyOidcAuthClient({
+      new OidcAuthClient({
         authBaseUrl: "http://insecure.test/auth/v2",
         redirectUri: "http://insecure.test/cb",
         storage: new MemoryStorage(),
@@ -93,7 +93,7 @@ describe("configuration coercion and request integrity", () => {
       userinfoEndpoint: "https://api.test/userinfo",
       security: { allowInsecureTransport: true, warnOnBrowserReadableRefresh: false },
     };
-    const c = new PyOidcAuthClient(cfg);
+    const c = new OidcAuthClient(cfg);
     cfg.userinfoEndpoint = "https://api.test/OTHER-PLACE";
     await c.userinfo().catch(() => undefined);
     expect(seen[0]).toContain("/userinfo");

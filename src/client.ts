@@ -285,7 +285,7 @@ class IncompleteLogoutError extends AuthError {}
  * both decisions the integrator has to state, because in broker mode the
  * Bearer this client attaches IS the refresh credential.
  */
-export class PyOidcAuthClient {
+export class OidcAuthClient {
   readonly storage: TokenStorage;
   readonly channelName: string;
   /** Origins permitted to receive the Authorization header. */
@@ -401,7 +401,7 @@ export class PyOidcAuthClient {
       throw new AuthError(
         "AuthConfig.storage is required - choosing where the credential " +
           "rests is a deployment decision (MemoryStorage | CookieStorage | " +
-          "ServerManagedStorage | custom TokenStorage). See docs/SPEC.md §3.",
+          "ServerManagedStorage | custom TokenStorage). See README, Storage modes.",
       );
     }
 
@@ -824,7 +824,7 @@ export class PyOidcAuthClient {
     // credential it just failed to write.
     if (event.type === "storage-write-failed" && this.listeners.size === 0) {
       console.warn(
-        `[py-oidc-auth] storage rejected a freshly rotated token during ` +
+        `[ts-oidc-auth-client] storage rejected a freshly rotated token during ` +
           `${event.phase} (${event.reasonCode}). The session is running from ` +
           `a per-page memory mirror and will not survive a reload.`,
       );
@@ -836,7 +836,7 @@ export class PyOidcAuthClient {
     // exception is never forwarded.
     if (event.type === "session-clear-failed" && this.listeners.size === 0) {
       console.warn(
-        `[py-oidc-auth] a ${event.scope} session end could not clear the ` +
+        `[ts-oidc-auth-client] a ${event.scope} session end could not clear the ` +
           `stored credential (${event.reasonCode}). It may still be present ` +
           "in this browser, so token reads and authenticated requests are " +
           "blocked here until a logout() completes.",
@@ -972,7 +972,7 @@ export class PyOidcAuthClient {
     }
     // Record that a login started in THIS tab. handleCallback() refuses a
     // callback without it. This only shows that some login began here; it is
-    // not bound to the provider's response (see docs/SPEC.md).
+    // not bound to the provider's response.
     this.writeSession(
       this.txnKey(),
       JSON.stringify({ id: randomId(), at: this.now(), startedAt: wallClockMs() }),
@@ -4078,3 +4078,11 @@ export class PyOidcAuthClient {
     }
   }
 }
+
+/**
+ * @deprecated Renamed to {@link OidcAuthClient}. This alias will be removed in
+ * a future major release.
+ */
+export const PyOidcAuthClient = OidcAuthClient;
+/** @deprecated Renamed to {@link OidcAuthClient}. */
+export type PyOidcAuthClient = OidcAuthClient;

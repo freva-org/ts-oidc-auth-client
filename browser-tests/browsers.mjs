@@ -47,7 +47,7 @@ export const MACOS_WEBKIT_NOTE =
   "WebKit is omitted from local macOS runs: this project has observed " +
   "Playwright/macOS compatibility failures launching it, so it produces no " +
   "usable signal here. The full three-engine release matrix runs on Linux CI " +
-  "or the Playwright Docker image (see browser-tests/README.md).";
+  "or the Playwright Docker image (see README.md, Development).";
 
 export const MACOS_STRICT_MESSAGE =
   "test:browser:strict requires Chromium, Firefox AND WebKit, and this project " +
