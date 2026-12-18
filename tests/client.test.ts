@@ -4,7 +4,7 @@ import {
   MemoryStorage,
   NotAuthenticatedError,
   OriginNotAllowedError,
-  PyOidcAuthClient,
+  OidcAuthClient,
   RefreshError,
   ServerManagedStorage,
   SessionExpiredError,
@@ -47,7 +47,7 @@ function makeFetch(handler: (url: string, init?: RequestInit) => Response | Prom
   return { impl, calls };
 }
 
-const created: PyOidcAuthClient[] = [];
+const created: OidcAuthClient[] = [];
 
 /**
  * handleCallback() requires evidence that a login started in this tab
@@ -60,7 +60,7 @@ function mkClient(
 ) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: REDIRECT,
     crossTab: false,
@@ -89,7 +89,7 @@ function mkClient(
  */
 function mkCleanClient(overrides: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "https://app.example/cb",
     crossTab: false,
@@ -133,7 +133,7 @@ describe("constructor", () => {
   it("throws a self-explanatory error when storage is missing", () => {
     expect(
       () =>
-        new PyOidcAuthClient({
+        new OidcAuthClient({
           authBaseUrl: BASE,
           redirectUri: REDIRECT,
         } as unknown as AuthConfig),
@@ -196,7 +196,7 @@ describe("constructor", () => {
   it("fails closed on an unusable configuration", () => {
     const storage = new MemoryStorage();
     const base = (extra: Partial<AuthConfig>) =>
-      new PyOidcAuthClient({
+      new OidcAuthClient({
         authBaseUrl: BASE,
         redirectUri: REDIRECT,
         storage,
@@ -206,7 +206,7 @@ describe("constructor", () => {
 
     expect(
       () =>
-        new PyOidcAuthClient({
+        new OidcAuthClient({
           authBaseUrl: "http://api.insecure.test/auth/v2",
           redirectUri: "https://app.example/cb",
           storage,
@@ -1603,5 +1603,12 @@ describe("bff CSRF and backend logout", () => {
     // logout succeeds, so a caller can never be told the session is gone
     // while it is still alive.
     expect(events.some((e) => e.type === "logout")).toBe(false);
+  });
+});
+
+describe("deprecated PyOidcAuthClient alias", () => {
+  it("is the same class as OidcAuthClient", async () => {
+    const mod = await import("../src/index.js");
+    expect(mod.PyOidcAuthClient).toBe(mod.OidcAuthClient);
   });
 });

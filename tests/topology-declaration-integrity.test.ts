@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  PyOidcAuthClient,
+  OidcAuthClient,
   type AuthConfig,
   type AuthEvent,
   type StoredToken,
@@ -30,7 +30,7 @@ const settle = async (n = 12) => {
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "http://app.test/cb",
     crossTab: true,

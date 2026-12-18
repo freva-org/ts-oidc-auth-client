@@ -83,7 +83,7 @@ const results = await eachBrowser(async (browser) => {
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
         sessionVersion: "v1",
       });
-      const auth = new mod.PyOidcAuthClient({
+      const auth = new mod.OidcAuthClient({
         authBaseUrl: `${A}/auth/v2`,
         redirectUri: `${A}/cb`,
         storage,

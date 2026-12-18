@@ -96,7 +96,7 @@ const results = await eachBrowser(async (browser) => {
         tokenType: "Bearer",
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
       });
-      const bearer = new mod.PyOidcAuthClient({
+      const bearer = new mod.OidcAuthClient({
         authBaseUrl: `${A}/auth/v2`,
         redirectUri: `${A}/cb`,
         storage,
@@ -146,7 +146,7 @@ const results = await eachBrowser(async (browser) => {
         bearer.fetch(`${A}/bearer-nocors`, { method: "POST", mode: "no-cors" }),
       );
 
-      const bff = new mod.PyOidcAuthClient({
+      const bff = new mod.OidcAuthClient({
         authBaseUrl: `${A}/auth/v2`,
         redirectUri: `${A}/cb`,
         storage: new mod.ServerManagedStorage({

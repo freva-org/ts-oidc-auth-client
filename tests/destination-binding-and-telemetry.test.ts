@@ -10,7 +10,7 @@ import {
   MemoryStorage,
   NotAuthenticatedError,
   OriginNotAllowedError,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   StorageContractError,
   type AuthConfig,
@@ -34,7 +34,7 @@ const COOKIE_OK = {
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "http://app.test/cb",
     crossTab: false,
@@ -191,7 +191,7 @@ describe("4. no credential or provider string reaches telemetry", () => {
         expires: NOW + 3600,
         scope: "SECRET-SCOPE",
       })) as typeof fetch;
-    const c = new PyOidcAuthClient({
+    const c = new OidcAuthClient({
       authBaseUrl: BASE,
       redirectUri: "http://app.test/cb",
       storage,

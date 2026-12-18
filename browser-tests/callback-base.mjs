@@ -38,7 +38,7 @@ const results = await eachBrowser(async (browser) => {
   await page.goto(`${A}/app/cb?code=REALCODE&state=s1#/plots/42`);
   const out = await page.evaluate(async (A) => {
     const mod = await import(`${A}/dist/index.js`);
-    const auth = new mod.PyOidcAuthClient({
+    const auth = new mod.OidcAuthClient({
       authBaseUrl: `${A}/auth/v2`,
       redirectUri: `${A}/app/cb`,
       storage: new mod.MemoryStorage(),

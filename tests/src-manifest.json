@@ -1,12 +1,12 @@
 {
   "note": "sha256 of every file under src/. Refresh with `npm run manifest:refresh` in the same commit as any intentional src/ change.",
-  "generatedFrom": "@freva-org/ts-oidc-auth-client@2608.0.2",
+  "generatedFrom": "@freva-org/ts-oidc-auth-client@2608.0.3",
   "fileCount": 15,
-  "treeSha256": "dc8b0711578d301ee0be6dd3af094c60ef6205f2f25ebee05096a9224e684693",
+  "treeSha256": "ef4bfc8b6e66fb004b5ad975cd77d691f9213e2ab1684aeef4ce7675670febf2",
   "files": {
-    "src/client.ts": "d089b372420f3f96fa831510e7133894da8985a90960e5115d47f377ab153a50",
+    "src/client.ts": "f68053ece374e7ffb6c41e095544a511df95db3546efb2dbe8e5fd6a54e0419e",
     "src/crosstab.ts": "0a6e0656fb39de481e8885ccc099c7b5919e4ee06a2d05c17220218c3a7262ff",
-    "src/index.ts": "7ead47dd9b33efd88d21b44cec2c02a4b52a23dea2c278c488929cc207e3d482",
+    "src/index.ts": "8de63735a5a1615c931fee0157dc4340920ba1e33baebec909b0726c5f21737b",
     "src/jwt.ts": "ad0dd8e9627d56449a8cf244f2e3e7cc06b4918345a732690d1adb1f52cfc405",
     "src/recovery.ts": "124be19e915c966f249448760612ec9130a28248653a249d71b630140589a379",
     "src/session.ts": "a2ea41e8a60f99f21d283047545b196968a276cc37ae6de3b1e83a0831aa79a2",

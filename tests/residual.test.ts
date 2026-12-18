@@ -10,7 +10,7 @@ import {
   CsrfUnavailableError,
   MemoryStorage,
   OriginNotAllowedError,
-  PyOidcAuthClient,
+  OidcAuthClient,
   RedirectNotAllowedError,
   RevocationError,
   ServerManagedStorage,
@@ -29,7 +29,7 @@ const REDIRECT = "http://app.test/cb";
 function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: REDIRECT,
     crossTab: false,
@@ -89,7 +89,7 @@ describe("event and log redaction is absolute", () => {
     const impl = (async () =>
       jsonRes(tokenResponse(makeJwt({ jti: "n2", exp: NOW + 7200 }), NOW + 7200))) as typeof fetch;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const c = new PyOidcAuthClient({
+    const c = new OidcAuthClient({
       authBaseUrl: BASE,
       redirectUri: REDIRECT,
       storage,

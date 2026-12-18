@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   type AuthEvent,
   type StoredToken,
@@ -10,7 +10,7 @@ import {
 } from "../src/index.js";
 import { fetchView, installFakeBroadcastChannel, stored } from "./helpers.js";
 const end = { localOnly: true };
-const created: PyOidcAuthClient[] = [];
+const created: OidcAuthClient[] = [];
 let restore: () => void;
 beforeEach(() => {
   restore = installFakeBroadcastChannel();
@@ -42,7 +42,7 @@ function tab(mode: "memory" | "managed", id: string, revoke: () => Promise<numbe
           tokenProvider: () => null,
         });
   storage.save(mode === "memory" ? token : { ...token, refreshToken: undefined });
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: "https://api.test/auth",
     redirectUri: "https://app.test/cb",
     storage,
@@ -144,7 +144,7 @@ describe("a newer successful managed refresh while an initial read is pending", 
               }) as typeof fetch,
             }),
       });
-      const client = new PyOidcAuthClient({
+      const client = new OidcAuthClient({
         storage,
         authBaseUrl: origin + "/auth",
         redirectUri: "https://app.test/cb",

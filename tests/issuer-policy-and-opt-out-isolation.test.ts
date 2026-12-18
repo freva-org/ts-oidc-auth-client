@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   MemoryStorage,
   OriginNotAllowedError,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   type AuthConfig,
   type AuthEvent,
@@ -37,7 +37,7 @@ const jwks = (async () => jsonRes({ keys: [] })) as typeof fetch;
 function secureClient(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: SECURE_REDIRECT,
     crossTab: false,
@@ -55,7 +55,7 @@ function secureClient(o: Partial<AuthConfig> & { storage: TokenStorage }) {
 function localClient(o: Partial<AuthConfig> & { storage: TokenStorage }) {
   const events: AuthEvent[] = [];
   const navigated: string[] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "http://app.test/cb",
     crossTab: false,

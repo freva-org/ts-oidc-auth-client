@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthError,
   MemoryStorage,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   type AuthConfig,
   type AuthEvent,
@@ -29,7 +29,7 @@ interface Sent {
   authorization: string | null;
 }
 
-const created: PyOidcAuthClient[] = [];
+const created: OidcAuthClient[] = [];
 
 function mk(
   storage: TokenStorage,
@@ -48,7 +48,7 @@ function mk(
     sent.push(s);
     return handler(view.url, s, view.init);
   }) as typeof fetch;
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "https://app.test/cb",
     crossTab: false,
@@ -64,7 +64,7 @@ function mk(
   return { client, sent, events };
 }
 
-function seedLogin(client: PyOidcAuthClient) {
+function seedLogin(client: OidcAuthClient) {
   sessionStorage.setItem(`${client.channelName}:txn`, JSON.stringify({ id: "t", at: NOW }));
 }
 

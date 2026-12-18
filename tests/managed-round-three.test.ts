@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CsrfUnavailableError,
-  PyOidcAuthClient,
+  OidcAuthClient,
   ServerManagedStorage,
   StorageContractError,
   fingerprint,
@@ -14,7 +14,7 @@ import { fetchView } from "./helpers.js";
 
 const origin = "https://api.test";
 const api = origin + "/data";
-const clients: PyOidcAuthClient[] = [];
+const clients: OidcAuthClient[] = [];
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const ok = async () => new Response(null, { status: 204 });
 afterEach(() => {
@@ -32,7 +32,7 @@ function grant(id: string, life = 600): StoredToken {
 
 function setup(storage: TokenStorage) {
   const calls: string[] = [];
-  const client = new PyOidcAuthClient({
+  const client = new OidcAuthClient({
     authBaseUrl: origin + "/auth",
     redirectUri: "https://app.test/cb",
     crossTab: false,

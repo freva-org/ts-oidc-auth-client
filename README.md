@@ -16,6 +16,10 @@ checkout" below - you build it and import from a relative path.
 Works with any framework or none: plain `fetch` + `URL` + DOM, ES2020 output,
 no runtime dependencies.
 
+The client class is `OidcAuthClient`. It was called `PyOidcAuthClient` before;
+that name is still exported as a deprecated alias and will be removed in a
+future major release.
+
 ## The one fact that drives every design choice
 
 In broker mode the server returns **one JWT that is both the access token and
@@ -59,9 +63,9 @@ building:
 
 ```ts
 // scratch.ts  - run with:  npx tsx scratch.ts
-import { PyOidcAuthClient, MemoryStorage } from "./src/index.js";
+import { OidcAuthClient, MemoryStorage } from "./src/index.js";
 
-const auth = new PyOidcAuthClient({
+const auth = new OidcAuthClient({
   authBaseUrl: "https://www.freva.example/api/freva-nextgen/auth/v2",
   redirectUri: "https://app.example/auth/callback",
   storage: new MemoryStorage(),
@@ -77,9 +81,9 @@ console.log(auth.isCallbackUrl("https://app.example/auth/callback?code=a&state=b
 ## Quickstart (pure SPA, per-tab session)
 
 ```ts
-import { PyOidcAuthClient, MemoryStorage } from "@freva-org/ts-oidc-auth-client";
+import { OidcAuthClient, MemoryStorage } from "@freva-org/ts-oidc-auth-client";
 
-const auth = new PyOidcAuthClient({
+const auth = new OidcAuthClient({
   authBaseUrl: "https://www.freva.example/api/freva-nextgen/auth/v2",
   redirectUri: `${location.origin}/auth/callback`,
   storage: new MemoryStorage(),
@@ -487,7 +491,7 @@ record keyed by tab and a partitioned worker cache are all persistent AND
 per-tab. Nothing infers one from the other.
 
 ```ts
-new PyOidcAuthClient({
+new OidcAuthClient({
   storage: {
     kind: "custom",
     persistent: true, // survives tab close/reopen

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PyOidcAuthClient, type StoredToken, type TokenStorage } from "../src/index.js";
+import { OidcAuthClient, type StoredToken, type TokenStorage } from "../src/index.js";
 import {
   fetchView,
   installFakeBroadcastChannel,
@@ -12,7 +12,7 @@ import {
 const NOW = 1_700_000_000;
 const BASE = "https://api.test/auth";
 const API = "https://api.test/data";
-const clients: PyOidcAuthClient[] = [];
+const clients: OidcAuthClient[] = [];
 let restore: () => void;
 
 beforeEach(() => {
@@ -65,7 +65,7 @@ function client(
   crossTab = false,
 ) {
   const calls: string[] = [];
-  const c = new PyOidcAuthClient({
+  const c = new OidcAuthClient({
     authBaseUrl: BASE,
     redirectUri: "https://app.test/cb",
     now: () => NOW,
@@ -305,7 +305,7 @@ describe("logout recovery across tabs", () => {
   function withEvents(storage: TokenStorage, reply: (url: string, init: RequestInit) => Response) {
     const events: string[] = [];
     const revoked: string[] = [];
-    const c = new PyOidcAuthClient({
+    const c = new OidcAuthClient({
       authBaseUrl: BASE,
       redirectUri: "https://app.test/cb",
       now: () => NOW,
