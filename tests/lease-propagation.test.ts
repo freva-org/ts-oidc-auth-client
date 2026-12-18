@@ -472,7 +472,8 @@ describe("peer lifecycle recovery", () => {
     const oldJwt = makeJwt({ jti: "r9-old", exp: NOW + 3600 });
     const newJwt = makeJwt({ jti: "r9-new", exp: NOW + 7200 });
     await storage.save(stored(oldJwt, NOW + 3600));
-    const { c } = mk({ storage, crossTab: true });
+    const fetchImpl = (async () => jsonRes({})) as typeof fetch;
+    const { c } = mk({ storage, crossTab: true, fetchImpl });
     const raw = channel(c.channelName);
 
     raw.postMessage({

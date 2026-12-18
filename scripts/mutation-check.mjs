@@ -828,6 +828,27 @@ const MUTATIONS = [
     test: "tests/review-regressions.test.ts",
     only: "replaces the address with an absolute same-origin URL",
   },
+  {
+    name: "peer logout leaves per-tab credentials unrevoked",
+    file: "src/client.ts",
+    find: '    // MUTATION ANCHOR: peer logout revokes per-tab credentials.\n    if (this.lifecycleIdentity === "per-tab" && !this.acknowledgeNoRevocation) {',
+    replace: "    // MUTATION ANCHOR: peer logout revokes per-tab credentials.\n    if (false) {",
+    test: "tests/review-regressions.test.ts",
+    only: "a peer's logout makes this tab revoke its own credential",
+  },
+  {
+    name: "expiry broadcast ignores the sharing model",
+    file: "src/client.ts",
+    edits: [
+      {
+        find: '    // MUTATION ANCHOR: expiry broadcast follows the sharing model.\n    return this.lifecycleIdentity === "shared-credential";',
+        replace:
+          "    // MUTATION ANCHOR: expiry broadcast follows the sharing model.\n    return true;",
+      },
+    ],
+    test: "tests/review-regressions.test.ts",
+    only: "a peer's rejected refresh leaves this tab's own credential alone",
+  },
 ];
 
 let failures = 0;

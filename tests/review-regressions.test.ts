@@ -12,6 +12,7 @@ import {
 import {
   accessOnlyResponse,
   fetchView,
+  installFakeBroadcastChannel,
   jsonRes,
   makeJwt,
   stored,
@@ -403,5 +404,65 @@ describe("callback cleanup", () => {
     await client.handleCallback();
     expect(spy.mock.calls.at(-1)?.[2]).toBe(`${origin}/app/cb#/plots/42`);
     spy.mockRestore();
+  });
+});
+
+describe("cross-tab lifecycle with independent credentials", () => {
+  const perTab = (token: StoredToken) => {
+    let cur: StoredToken | null = token;
+    const s: TokenStorage & { current: () => StoredToken | null } = {
+      kind: "custom",
+      lifecycleIdentity: "per-tab",
+      persistent: true,
+      load: () => cur,
+      save: (t) => {
+        cur = t;
+      },
+      clear: () => {
+        cur = null;
+      },
+      current: () => cur,
+    };
+    return s;
+  };
+
+  it("a peer's logout makes this tab revoke its own credential", async () => {
+    const restore = installFakeBroadcastChannel();
+    try {
+      const a = mk(
+        perTab(stored(makeJwt({ sub: "u", jti: "a", exp: NOW + 3600 }), NOW + 3600)),
+        () => jsonRes({}),
+        { crossTab: true },
+      );
+      const bStorage = perTab(stored(makeJwt({ sub: "u", jti: "b", exp: NOW + 3600 }), NOW + 3600));
+      const b = mk(bStorage, () => jsonRes({}), { crossTab: true });
+      await a.client.logout({ localOnly: true });
+      await settle();
+      await settle();
+      expect(b.sent.filter((s) => s.url === `${BASE}/revoke`).length).toBeGreaterThan(0);
+      expect(bStorage.current()).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it("a peer's rejected refresh leaves this tab's own credential alone", async () => {
+    const restore = installFakeBroadcastChannel();
+    try {
+      const a = mk(
+        perTab(stored(makeJwt({ sub: "u", jti: "a", exp: NOW + 3600 }), NOW + 3600)),
+        () => jsonRes({ detail: "invalid" }, 401),
+        { crossTab: true },
+      );
+      const bJwt = makeJwt({ sub: "u", jti: "b", exp: NOW + 3600 });
+      const bStorage = perTab(stored(bJwt, NOW + 3600));
+      mk(bStorage, () => jsonRes({}), { crossTab: true });
+      await expect(a.client.refresh({ force: true })).rejects.toThrow();
+      await settle();
+      await settle();
+      expect(bStorage.current()?.accessToken).toBe(bJwt);
+    } finally {
+      restore();
+    }
   });
 });

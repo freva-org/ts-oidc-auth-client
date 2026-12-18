@@ -1554,7 +1554,7 @@ export class PyOidcAuthClient {
     // revocation rather than merely dropped.
     if (options.known) invalidate.push(options.known);
     const boundTo = options.known?.sessionVersion;
-    if (this.storage.persistent) {
+    if (this.sharesCredential()) {
       this.crosstab?.post({
         type: "session-cleared",
         reason,
@@ -1589,7 +1589,7 @@ export class PyOidcAuthClient {
         for (const t of invalidate) this.credentials.forget(t);
         this.syncPendingRevocationBlock();
       }
-      if (this.storage.persistent) {
+      if (this.sharesCredential()) {
         // Shared session is dead for every tab; memory tabs own their own.
         this.crosstab?.post({
           type: "logout",
@@ -3350,13 +3350,34 @@ export class PyOidcAuthClient {
    * explicitly means a custom server-managed-like storage cannot satisfy the
    * contract while quietly keeping its cache.
    */
-  private clearForTerminalLifecycle(): Promise<void> {
-    return this.clearForPeerLifecycle();
+  /** Only a shared credential makes one tab's refresh rejection everyone's. */
+  private sharesCredential(): boolean {
+    // MUTATION ANCHOR: expiry broadcast follows the sharing model.
+    return this.lifecycleIdentity === "shared-credential";
   }
 
-  private async clearForPeerLifecycle(): Promise<void> {
+  private clearForTerminalLifecycle(mirror: StoredToken | null): Promise<void> {
+    return this.clearForPeerLifecycle(mirror);
+  }
+
+  private async clearForPeerLifecycle(mirror: StoredToken | null = null): Promise<void> {
     (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
+    // A per-tab credential is this tab's own grant; the peer's logout did not
+    // revoke it, so this tab does.
+    const own: StoredToken[] = [];
+    // MUTATION ANCHOR: peer logout revokes per-tab credentials.
+    if (this.lifecycleIdentity === "per-tab" && !this.acknowledgeNoRevocation) {
+      if (mirror) own.push(mirror);
+      const raw = await this.storage.load();
+      if (raw) own.push(canonicalizeStoredToken(raw, "storage"));
+    }
     await this.storage.clear("logout");
+    if (own.length) {
+      await this.revokeWithOutcomes(own).catch(() => {
+        for (const t of own) this.credentials.retain(t);
+      });
+      this.syncPendingRevocationBlock();
+    }
   }
 
   /** Fixed, redacted report of a peer clear this tab could not honour. */
@@ -3398,10 +3419,12 @@ export class PyOidcAuthClient {
       // "Fail closed" is not a licence to do that.
       // MUTATION ANCHOR: stale session-cleared rejection.
       if (!this.messageTargetsThisSession(message)) return;
+      if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
       const owned = this.gate.block();
       const epoch = this.peerEpoch;
       const op: PeerOperation = { block: owned, epoch, settled: false };
       this.peerOperations.set(key, op);
+      const mirror = this.degraded;
       this.degraded = null;
       // Until this settles nothing is known about the credential, so a login
       // must not be allowed to declare the situation resolved and drop the
@@ -3410,7 +3433,7 @@ export class PyOidcAuthClient {
       this.gate.beginPendingOp();
       // Routed through the SAME queue as persistence and logout clearing, so a
       // peer clear cannot interleave with a save that is already in flight.
-      void this.runStorageMutation(() => this.clearForPeerLifecycle())
+      void this.runStorageMutation(() => this.clearForPeerLifecycle(mirror))
         .then(() => {
           this.gate.endPendingOp();
           op.settled = true;
@@ -3444,16 +3467,18 @@ export class PyOidcAuthClient {
       // (message loss, a tab that started late) - but then it has to prove it
       // is about the session we are actually in.
       if (!tracked && !this.messageTargetsThisSession(message)) return;
+      if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
       const held = tracked?.block ?? this.gate.block();
       const epoch = tracked?.epoch ?? this.peerEpoch;
       this.peerOperations.delete(key);
       this.retiredPeerOperations.set(key, wallClockMs());
+      const mirror = this.degraded;
       this.degraded = null;
       this.gate.beginPendingOp();
       // MUTATION ANCHOR: the terminal message is a real invalidation.
       // For a tab that MISSED `session-cleared` this is the only chance to
       // drop the credential, so reaching here must actually clear storage.
-      void this.runStorageMutation(() => this.clearForTerminalLifecycle())
+      void this.runStorageMutation(() => this.clearForTerminalLifecycle(mirror))
         .then(() => {
           this.gate.endPendingOp();
           if (epoch !== this.peerEpoch) {

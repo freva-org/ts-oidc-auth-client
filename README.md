@@ -125,6 +125,13 @@ credential, and a logout that silently left other tabs signed in would be the
 worse surprise. Because each tab's token differs, the decision cannot be made
 by comparing fingerprints - see "Cross-tab lifecycle by topology" below.
 
+What that guarantees: every tab that receives the logout clears its token and
+revokes it at `/revoke`; a tab whose revocation fails stays blocked until a
+`logout()` there succeeds. A tab that is closed or offline receives nothing,
+and the identity provider's session ends only through the initiating tab's
+navigation to `/logout`. A refresh the server rejects ends only that tab's
+session, because the other tabs hold different credentials.
+
 ### `CookieStorage` - compatibility only, separate entry point
 
 ```ts
