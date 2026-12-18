@@ -194,11 +194,21 @@ change are not interleaved with another tab's write; revocation runs outside it.
 When a save fails, the tab keeps the new token in memory and records the stored version
 it diverged from. Recovery saves only over that version, and a peer logout naming it
 retires and revokes the memory copy. A logout remembers the sessions it set out to end:
-a retry only takes a stored value of one of them, and if the credential being ended was
-never read and storage now holds another login, the logout reports itself incomplete
-until a peer's logout of that session or a page reload. Credentials issued but not yet
+a retry only takes a stored value of one of them. Only a failed read can leave it
+unaccounted for: if a retry then finds neither that credential nor a peer's completed
+logout of the session (its terminal message, sent after the peer's revocation succeeded),
+the logout reports itself incomplete until one of those arrives or the page reloads. An
+empty snapshot - bff, an empty managed cache - never does. Credentials issued but not yet
 stored (a callback waiting for the lock) are revoked exactly once - by a logout that
 began after they were issued, or by their own operation.
+
+**Peer logout completion.** A tab that receives a peer's logout clears and revokes its own
+credentials (a per-tab token, a memory copy, its own managed bearer) and emits `logout`
+only after that work has settled and every revocation succeeded; a failed one leaves the
+tab blocked with `revocation-failed` until its own `logout()` succeeds.
+
+**Overlapping managed pulls.** When a forced refresh and an earlier pull overlap, the
+newest answer wins for every caller, including the one that started the earlier pull.
 
 Proactive trigger: `exp − now ≤ refreshBufferSeconds` (default 120) with
 `clockSkewSeconds` (default 30) folded into expiry checks. On _transient_ failure with a
