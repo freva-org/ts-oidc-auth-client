@@ -1,0 +1,244 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Both supported Node versions (22 and 24, see README "Contributor toolchain").
+  ci:
+    name: checks (node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Build
+        run: npm run build
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Coverage
+        run: npm run test:coverage
+
+  # A hand-bumped version would be released by the next push to main without ever
+  # going through the version PR. Skipped for the changesets bot's own branch.
+  changeset-required:
+    name: changeset
+    if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: A version bump must come with a changeset
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=$(git merge-base "origin/${BASE_REF}" HEAD) || {
+            echo "::error::No common history with ${BASE_REF}; rebase this branch onto it."
+            exit 1
+          }
+          head_version=$(jq -r '.version // empty' package.json)
+
+          # No manifest at the merge base: this PR brings the package in (the
+          # initial import), so there is no earlier version to compare with.
+          if ! git cat-file -e "$base:package.json" 2>/dev/null; then
+            echo "No package.json on ${BASE_REF} yet: initial import of ${head_version}."
+            exit 0
+          fi
+          base_version=$(git show "$base:package.json" | jq -r '.version // empty')
+
+          if [ "$base_version" = "$head_version" ]; then
+            echo "No package version changed (${head_version})."; exit 0
+          fi
+          echo "Version changes from ${base_version} to ${head_version}."
+
+          added=$(git diff --name-only --diff-filter=A "$base" HEAD -- '.changeset/*.md' \
+                  | grep -v 'README.md' || true)
+          if [ -n "$added" ]; then
+            echo "Version change accompanied by a changeset:"; echo "$added"; exit 0
+          fi
+
+          echo "::error::This PR changes the package version but adds no changeset."
+          echo "Versions are bumped by \`changeset version\` in the release PR, not by hand."
+          echo "Run \`npx changeset\` and commit the generated file instead."
+          exit 1
+
+  # Gates that need no browser. A separate job: the mutation gate rewrites src/
+  # in place, so it must not share a checkout with anything else.
+  auth-gates:
+    name: bytes & mutations
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Fail fast if the install produced no usable runner, rather than 53
+      # identical unexplained mutation failures.
+      - name: Check the toolchain the gates depend on
+        run: npm exec -- vitest --version
+
+      - name: Control-byte gate
+        run: npm run check:bytes
+
+      - name: Mutation gate
+        run: npm run check:mutations
+
+  # Real-browser gate: all three engines, strict (a browser that will not launch
+  # is a failure, never a skip).
+  browser-gates:
+    name: playwright (chromium firefox webkit)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The suites import ./dist.
+      - name: Build
+        run: npm run build
+
+      - name: Install Playwright engines
+        run: npm exec -- playwright install --with-deps chromium firefox webkit
+
+      - name: Browser gate
+        run: npm run test:browser:strict
+
+  security:
+    name: security (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write # CodeQL uploads
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: npm-audit
+            check: npm audit
+          - id: dependency-review
+            check: dependency review
+          - id: codeql
+            check: CodeQL javascript-typescript
+            language: javascript-typescript
+          - id: codeql
+            check: CodeQL actions
+            language: actions
+          - id: zizmor
+            check: zizmor
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.id == 'npm-audit'
+        with:
+          node-version: 24
+
+      - name: Audit the lockfile
+        if: matrix.id == 'npm-audit'
+        run: npm audit --package-lock-only --audit-level=high
+
+      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        if: matrix.id == 'dependency-review' && github.event_name == 'pull_request'
+        with:
+          fail-on-severity: high
+
+      # Dependabot's runs get a read-only token, so the upload would fail.
+      - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        if: matrix.id == 'codeql' && github.actor != 'dependabot[bot]'
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        if: matrix.id == 'codeql' && github.actor != 'dependabot[bot]'
+        with:
+          category: "/language:${{ matrix.language }}"
+
+      - name: Audit the workflows
+        if: matrix.id == 'zizmor'
+        run: pipx run zizmor==1.31.1 --offline --no-progress --min-severity medium .github/workflows
+
+  # The one required check: every job passed or was skipped.
+  result:
+    name: CI result
+    if: always()
+    needs:
+      - ci
+      - changeset-required
+      - auth-gates
+      - browser-gates
+      - security
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::not passed: $failed"
+            exit 1
+          fi

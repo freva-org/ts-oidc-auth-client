@@ -1,0 +1,72 @@
+{
+  "name": "@freva-org/ts-oidc-auth-client",
+  "version": "2608.0.2",
+  "description": "Standalone TypeScript browser client for py-oidc-auth servers (freva-rest): broker token lifecycle with pluggable storage.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/freva-org/ts-oidc-auth-client.git"
+  },
+  "homepage": "https://github.com/freva-org/ts-oidc-auth-client#readme",
+  "bugs": {
+    "url": "https://github.com/freva-org/ts-oidc-auth-client/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "docs/SPEC.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run check:bytes && npm run check:mutations && npm run test:browser:strict",
+    "test:browser": "node browser-tests/redirect.mjs && node browser-tests/callback.mjs && node browser-tests/document-base.mjs && node browser-tests/request-body.mjs && node browser-tests/callback-base.mjs",
+    "browsers:install": "node scripts/install-browsers.mjs",
+    "test:browser:strict": "BROWSER_STRICT=1 npm run test:browser",
+    "check:bytes": "node scripts/check-bytes.mjs",
+    "check:mutations": "node scripts/mutation-runner.selftest.mjs && node scripts/mutation-check.mjs",
+    "manifest:refresh": "node scripts/write-src-manifest.mjs",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "changeset publish"
+  },
+  "license": "BSD-3-Clause",
+  "devDependencies": {
+    "@changesets/cli": "^3.0.3",
+    "@eslint/js": "^9.0.0",
+    "@vitest/coverage-v8": "^5.0.5",
+    "eslint": "^10.14.0",
+    "globals": "^17.9.0",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.56.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^5.0.5",
+    "yaml": "^2.9.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./unsafe-compat": {
+      "types": "./dist/unsafe-compat.d.ts",
+      "import": "./dist/unsafe-compat.js"
+    }
+  },
+  "sideEffects": false
+}

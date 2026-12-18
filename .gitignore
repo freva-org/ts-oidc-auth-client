@@ -1,0 +1,32 @@
+# Node
+node_modules/
+npm-debug.log*
+.npmrc
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Testing
+coverage/
+test-results/
+playwright-report/
+
+# Caches, logs, editors, OS
+.cache/
+*.log
+*.tmp
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.sw?
+.DS_Store
+Thumbs.db
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
