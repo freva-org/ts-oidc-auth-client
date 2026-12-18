@@ -1126,6 +1126,22 @@ const MUTATIONS = [
     test: "tests/round-four.test.ts",
     only: "accounts for the peer's distinct cached bearer before reporting logout",
   },
+  {
+    name: "any missing commit counts as published elsewhere",
+    file: "scripts/push-release-tag.mjs",
+    find: "  if (from !== null && repositoryKey(repository) !== null && from !== repositoryKey(repository)) {",
+    replace: "  if (true) {",
+    test: "tests/release-tag.test.ts",
+    only: "fails when this repository's release commit is not in the checkout",
+  },
+  {
+    name: "first 404 after publishing ends verification",
+    file: "scripts/push-release-tag.mjs",
+    find: '      if (json?.error?.code === "E404") return expectPublished ? undefined : { absent: true };',
+    replace: '      if (json?.error?.code === "E404") return { absent: true };',
+    test: "tests/verification-round-four.test.ts",
+    only: "allows registry metadata to catch up",
+  },
 ];
 
 let failures = 0;

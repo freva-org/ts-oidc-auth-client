@@ -4,9 +4,14 @@ import { pushReleaseTag, ReleaseTagError } from "../scripts/push-release-tag.mjs
 
 const HEAD = "1111111111111111111111111111111111111111";
 const OTHER = "2222222222222222222222222222222222222222";
-const found = (gitHead: string | null = HEAD) => ({
+const THIS_REPO = "git+https://github.com/freva-org/ts-oidc-auth-client.git";
+const found = (gitHead: string | null = HEAD, repository: string = THIS_REPO) => ({
   status: 0,
-  stdout: JSON.stringify({ version: "1.2.3", ...(gitHead ? { gitHead } : {}) }),
+  stdout: JSON.stringify({
+    version: "1.2.3",
+    repository: { type: "git", url: repository },
+    ...(gitHead ? { gitHead } : {}),
+  }),
 });
 const absent = { status: 1, stdout: JSON.stringify({ error: { code: "E404" } }) };
 const offline = { status: 1, stdout: JSON.stringify({ error: { code: "ECONNREFUSED" } }) };
@@ -40,11 +45,17 @@ function fakeGit(
   return { git, calls };
 }
 
-const run = (npm: Array<{ status: number; stdout: string }>, git = fakeGit().git) => {
+const run = (
+  npm: Array<{ status: number; stdout: string }>,
+  git = fakeGit().git,
+  expectPublished = true,
+) => {
   let i = 0;
   return pushReleaseTag({
     name: "@x/p",
     version: "1.2.3",
+    repository: "https://github.com/freva-org/ts-oidc-auth-client",
+    expectPublished,
     npmView: () => npm[Math.min(i++, npm.length - 1)]!,
     git,
     sleep: async () => undefined,
@@ -69,8 +80,13 @@ describe("release tag", () => {
     );
   });
 
-  it("treats only an authoritative 404 as not published", async () => {
-    expect(await run([absent])).toBe("not-published");
+  it("treats a 404 as not published only when no release was expected", async () => {
+    expect(await run([absent], fakeGit().git, false)).toBe("not-published");
+  });
+
+  it("waits for a fresh release to appear, then fails if it never does", async () => {
+    expect(await run([absent, absent, found()])).toBe("pushed");
+    await expect(run([absent])).rejects.toBeInstanceOf(ReleaseTagError);
   });
 
   it("fails, never skips, when npm cannot be reached", async () => {
@@ -91,9 +107,14 @@ describe("release tag", () => {
     await expect(run([found(null)])).rejects.toThrow(/git tag v1\.2\.3/);
   });
 
-  it("leaves a version published from another repository untagged", async () => {
+  it("leaves a version npm records from another repository untagged", async () => {
     const g = fakeGit({ known: [] });
-    expect(await run([found(OTHER)], g.git)).toBe("published-elsewhere");
+    const legacy = "git+https://github.com/freva-org/freva-web-nextgen.git";
+    expect(await run([found(OTHER, legacy)], g.git)).toBe("published-elsewhere");
     expect(g.calls.some((c) => c[0] === "push")).toBe(false);
+  });
+
+  it("fails when this repository's release commit is not in the checkout", async () => {
+    await expect(run([found(OTHER)], fakeGit({ known: [] }).git)).rejects.toThrow(/fetch-depth/);
   });
 });

@@ -11,6 +11,20 @@ import { pathToFileURL } from "node:url";
 
 export class ReleaseTagError extends Error {}
 
+/** Comparable form of a repository URL: `github.com/owner/repo`. */
+export function repositoryKey(url) {
+  if (typeof url !== "string" || url === "") return null;
+  return url
+    .trim()
+    .replace(/^git\+/, "")
+    .replace(/^git@([^:]+):/, "https://$1/")
+    .replace(/^ssh:\/\/git@/, "https://")
+    .replace(/^[a-z]+:\/\//, "")
+    .replace(/\.git$/, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
 /** Run a lookup, retrying failures; `undefined` from `run` means "failed". */
 async function lookup(what, run, { attempts = 3, sleep }) {
   for (let i = 1; i <= attempts; i++) {
@@ -29,7 +43,16 @@ async function lookup(what, run, { attempts = 3, sleep }) {
  * @param {(args: string[]) => {status: number, stdout: string}} o.git
  * @returns {Promise<"not-published" | "published-elsewhere" | "already-tagged" | "pushed">}
  */
-export async function pushReleaseTag({ name, version, npmView, git, log = () => {}, sleep }) {
+export async function pushReleaseTag({
+  name,
+  version,
+  repository,
+  npmView,
+  git,
+  log = () => {},
+  sleep,
+  expectPublished = true,
+}) {
   sleep ??= (ms) => new Promise((r) => setTimeout(r, ms));
   const tag = `v${version}`;
   const spec = `${name}@${version}`;
@@ -44,15 +67,29 @@ export async function pushReleaseTag({ name, version, npmView, git, log = () => 
       } catch {
         return undefined;
       }
-      if (r.status === 0 && json?.version === version) return { gitHead: json.gitHead ?? null };
-      if (json?.error?.code === "E404") return { absent: true };
+      if (r.status === 0 && json?.version === version) {
+        const repo = json.repository;
+        return {
+          gitHead: json.gitHead ?? null,
+          repository: typeof repo === "string" ? repo : (repo?.url ?? null),
+        };
+      }
+      // After a publish the registry can lag: keep asking, then fail.
+      if (json?.error?.code === "E404") return expectPublished ? undefined : { absent: true };
       return undefined;
     },
-    { sleep },
+    { sleep, attempts: expectPublished ? 6 : 3 },
   );
   if (published.absent) {
     log(`${spec} is not on npm; nothing to tag.`);
     return "not-published";
+  }
+  // Only npm's own record of another repository makes a release someone else's.
+  const from = repositoryKey(published.repository);
+  // MUTATION ANCHOR: published-elsewhere needs npm's record of another repository.
+  if (from !== null && repositoryKey(repository) !== null && from !== repositoryKey(repository)) {
+    log(`${spec} was published from ${published.repository}; nothing to tag here.`);
+    return "published-elsewhere";
   }
   const head = published.gitHead;
   if (!head) {
@@ -62,8 +99,10 @@ export async function pushReleaseTag({ name, version, npmView, git, log = () => 
     );
   }
   if (git(["cat-file", "-e", `${head}^{commit}`]).status !== 0) {
-    log(`${spec} was published from ${head}, which is not in this repository; nothing to tag.`);
-    return "published-elsewhere";
+    throw new ReleaseTagError(
+      `${spec} was published from ${head}, which cannot be found in this checkout. ` +
+        "Fetch the full history (fetch-depth: 0) and run the release again.",
+    );
   }
 
   const remote = await lookup(
@@ -111,7 +150,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   pushReleaseTag({
     name: pkg.name,
     version: pkg.version,
-    npmView: (spec) => run("npm", ["view", spec, "version", "gitHead", "--json"]),
+    repository: typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url,
+    expectPublished: !process.argv.includes("--allow-unpublished"),
+    npmView: (spec) => run("npm", ["view", spec, "version", "gitHead", "repository", "--json"]),
     git: (args) => run("git", args),
     log: (m) => console.log(m),
   }).catch((e) => {
