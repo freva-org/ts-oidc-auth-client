@@ -456,10 +456,11 @@ from the storage's declared shape and drives every cross-tab decision:
 With shared storage, another tab can replace the login while a request is in
 flight. A request and its 401 retry stay with the login that sent it (same `sid`,
 or same issuer and `sub` for broker tokens); if storage now holds a different
-login, the retry is skipped and the original 401 is returned. A late refresh
-never overwrites or clears another login's token. In browsers without
-`navigator.locks` this is a compare-before-write, which narrows the race but
-cannot close it.
+login, the retry is skipped and the original 401 is returned. Refreshes,
+callbacks, logouts and peer clears compare with the stored value before they
+write or clear, and hold one cross-tab lock where `navigator.locks` exists.
+Without it the comparison narrows the race but cannot close it. Details and
+the remaining limits: docs/SPEC.md, "Session ownership across tabs".
 
 **Declaring the topology.** Every `TokenStorage` must carry `lifecycleIdentity`
 whenever cross-tab coordination is enabled; construction fails otherwise. The

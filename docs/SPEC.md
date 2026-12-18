@@ -177,14 +177,28 @@ false` is honored on the re-loaded token as well (best-effort under CookieStorag
 
 **Session ownership across tabs.** Every refresh and 401 retry carries the login it
 started from. Two tokens belong to the same login when they have the same `sid`, or -
-when neither has one, as with broker JWTs - the same `iss` and non-empty `sub`. Tokens
-without readable claims never match. A retry resends only with a token rotated from the
-one it sent or one of the same login; otherwise the original 401 is returned. Writes and
-clears of shared storage compare first: a refresh saves only over its own source, a
-terminal clear only removes the value it read, and a peer's logout only clears the
-session its message names. With `navigator.locks` a callback's save waits for another
-tab's refresh to finish. Without it, the comparison narrows the race but cannot close
-it, because `TokenStorage` has no atomic compare-and-set.
+when neither has one, as with broker JWTs - the same `iss` and non-empty `sub`; broker
+tokens therefore identify the account, not one login of it. Tokens without readable
+claims never match. A retry resends only with a token rotated from the one it sent or one
+of the same login; otherwise the original 401 is returned.
+
+Writes and clears of shared storage compare before they change anything: a refresh saves
+only over its own source, a terminal clear only removes the value it read, a peer's
+logout only clears the session its message names, and a logout leaves a value that
+changed during its snapshot. With `navigator.locks`, callback saves, refresh saves,
+logout snapshots and peer clears all take one cross-tab lock, so the compare and the
+change are not interleaved with another tab's write; revocation runs outside it. Without
+`navigator.locks` the comparison narrows the race but cannot close it, because
+`TokenStorage` has no atomic compare-and-set.
+
+When a save fails, the tab keeps the new token in memory and records the stored version
+it diverged from. Recovery saves only over that version, and a peer logout naming it
+retires and revokes the memory copy. A logout remembers the sessions it set out to end:
+a retry only takes a stored value of one of them, and if the credential being ended was
+never read and storage now holds another login, the logout reports itself incomplete
+until a peer's logout of that session or a page reload. Credentials issued but not yet
+stored (a callback waiting for the lock) are revoked exactly once - by a logout that
+began after they were issued, or by their own operation.
 
 Proactive trigger: `exp − now ≤ refreshBufferSeconds` (default 120) with
 `clockSkewSeconds` (default 30) folded into expiry checks. On _transient_ failure with a
