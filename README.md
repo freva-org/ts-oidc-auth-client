@@ -177,7 +177,7 @@ npm run test:browser:strict  # release gate: Chromium, Firefox and WebKit
 ```bash
 docker run --rm -it --init --ipc=host \
     -v "$PWD":/w -v /w/node_modules -v /w/dist -w /w \
-    mcr.microsoft.com/playwright:v1.62.1-noble \
+    mcr.microsoft.com/playwright:v1.66.0-noble \
     bash -lc 'npm ci && npm run build && npm run test:browser:strict'
 ```
 
