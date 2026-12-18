@@ -650,7 +650,7 @@ describe("refresh", () => {
   it("short-circuits when a peer tab already rotated (re-load under lock)", async () => {
     const expiringA = stored(jwt, NOW + 60);
     const freshB: StoredToken = {
-      ...stored(makeJwt({ jti: "peer", exp: NOW + 7200 }), NOW + 7200),
+      ...stored(makeJwt({ sub: "jane", jti: "peer", exp: NOW + 7200 }), NOW + 7200),
     };
     const loads: Array<StoredToken | null> = [expiringA, freshB];
     const saved: StoredToken[] = [];
@@ -1259,8 +1259,8 @@ describe("resource-origin policy (credential escape)", () => {
 
 describe("terminal 401 must not destroy a peer's rotated session", () => {
   it("adopts the peer token instead of clearing when storage moved on", async () => {
-    const mine = stored(makeJwt({ jti: "loser", exp: NOW + 60 }), NOW + 60);
-    const peer = stored(makeJwt({ jti: "winner", exp: NOW + 7200 }), NOW + 7200);
+    const mine = stored(makeJwt({ sub: "jane", jti: "loser", exp: NOW + 60 }), NOW + 60);
+    const peer = stored(makeJwt({ sub: "jane", jti: "winner", exp: NOW + 7200 }), NOW + 7200);
     // load #1 = pre-lock, #2 = under lock, #3 = the post-401 re-read
     const loads: StoredToken[] = [mine, mine, peer];
     const cleared: string[] = [];

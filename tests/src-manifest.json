@@ -2,9 +2,9 @@
   "note": "sha256 of every file under src/. Refresh with `npm run manifest:refresh` in the same commit as any intentional src/ change.",
   "generatedFrom": "@freva-org/ts-oidc-auth-client@2608.0.2",
   "fileCount": 15,
-  "treeSha256": "674b7687703fa942d4352deb985979a03147e0a271f77aa89de6df0006d230f4",
+  "treeSha256": "f5cc0fc5c0a008ab011a07c2582ac07708e10e950212885681aea1f517a5eeb7",
   "files": {
-    "src/client.ts": "54eaccfb460601db85dc3d6feac91007d4dfd3848356ec0a512d04532f3a2047",
+    "src/client.ts": "0507472c354f211c1d836e5cb1be14faafcbbf03f0cfcd8465ba8c6a174fa9a4",
     "src/crosstab.ts": "0a6e0656fb39de481e8885ccc099c7b5919e4ee06a2d05c17220218c3a7262ff",
     "src/index.ts": "7ead47dd9b33efd88d21b44cec2c02a4b52a23dea2c278c488929cc207e3d482",
     "src/jwt.ts": "ad0dd8e9627d56449a8cf244f2e3e7cc06b4918345a732690d1adb1f52cfc405",

@@ -148,9 +148,19 @@ function claimedLifecycleIdentity(storage: TokenStorage): LifecycleIdentity | nu
   return null;
 }
 
-function subjectOf(token: StoredToken): string | null {
-  const sub = decodeJwtPayload(token.accessToken)?.sub;
-  return typeof sub === "string" ? sub : null;
+/**
+ * Evidence that two tokens belong to the same login: the same `sid` when
+ * either carries one, otherwise the same issuer and non-empty subject. Tokens
+ * without readable claims are never the same login.
+ */
+function sameLogin(a: StoredToken, b: StoredToken): boolean {
+  if (a.sessionVersion === b.sessionVersion) return true;
+  const x = decodeJwtPayload(a.accessToken);
+  const y = decodeJwtPayload(b.accessToken);
+  if (!x || !y) return false;
+  const sid = (c: typeof x) => (typeof c.sid === "string" && c.sid !== "" ? c.sid : null);
+  if (sid(x) !== null || sid(y) !== null) return sid(x) === sid(y);
+  return typeof x.sub === "string" && x.sub !== "" && x.sub === y.sub && x.iss === y.iss;
 }
 
 /**
@@ -222,6 +232,15 @@ interface RefreshOutcome {
   token: StoredToken;
   /** True when this attempt actually performed a server-side rotation. */
   rotated: boolean;
+  /** sessionVersion of the token this result was rotated from. */
+  from?: string;
+}
+
+/** The stored login is no longer the one an operation started with. */
+class LoginChangedError extends AuthError {
+  constructor() {
+    super("The stored login changed while this operation was running; it was stopped.");
+  }
 }
 
 interface RefreshInflight {
@@ -946,10 +965,13 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: stale return path cleared on login.
       this.removeSession(this.nextKey());
     }
-    // Record that a login started in THIS tab. handleCallback() will not
-    // accept a code+state pair without it, which is what stops an attacker
-    // from planting their own authorization code in the victim's session.
-    this.writeSession(this.txnKey(), JSON.stringify({ id: randomId(), at: this.now() }));
+    // Record that a login started in THIS tab. handleCallback() refuses a
+    // callback without it. This only shows that some login began here; it is
+    // not bound to the provider's response (see docs/SPEC.md).
+    this.writeSession(
+      this.txnKey(),
+      JSON.stringify({ id: randomId(), at: this.now(), startedAt: wallClockMs() }),
+    );
   }
 
   isCallbackUrl(url?: string): boolean {
@@ -1122,7 +1144,16 @@ export class PyOidcAuthClient {
         this.assertLease(lease); // throws
       }
       this.noteTokenRisks(token);
-      await this.persist(token, "callback", lease);
+      // Shared storage: wait for another tab's refresh to finish its
+      // compare-and-save instead of landing in the middle of it.
+      await (this.sharesCredential()
+        ? withCrossTabLock(
+            `${this.channelName}:refresh`,
+            this.useNavLocks,
+            () => this.persist(token, "callback", lease),
+            `${this.channelName}:callback`,
+          )
+        : this.persist(token, "callback", lease));
       this.assertLease(lease);
       this.credentials.release(handle);
       this.noteSessionEstablished(token);
@@ -1230,7 +1261,11 @@ export class PyOidcAuthClient {
     });
   }
 
-  private refreshWithOutcome(force: boolean, lease: SessionLease): Promise<RefreshOutcome> {
+  private refreshWithOutcome(
+    force: boolean,
+    lease: SessionLease,
+    expected?: StoredToken,
+  ): Promise<RefreshOutcome> {
     const current = this.refreshInflight;
     // Coalescing is only legitimate WITHIN one session. An entry from another
     // generation belongs to a session that has ended (or that this caller
@@ -1271,7 +1306,7 @@ export class PyOidcAuthClient {
         if (force && prior?.rotated) {
           return prior;
         }
-        return this.doRefresh(force, lease);
+        return this.doRefresh(force, lease, expected);
       })
       .finally(() => {
         if (this.refreshInflight === entry) this.refreshInflight = null;
@@ -1280,7 +1315,11 @@ export class PyOidcAuthClient {
     return entry.promise;
   }
 
-  private async doRefresh(force: boolean, lease: SessionLease): Promise<RefreshOutcome> {
+  private async doRefresh(
+    force: boolean,
+    lease: SessionLease,
+    expected?: StoredToken,
+  ): Promise<RefreshOutcome> {
     if (this.isBff()) {
       throw new AuthError(
         "refresh() is not applicable in bff transport: the backend owns the " +
@@ -1334,6 +1373,8 @@ export class PyOidcAuthClient {
           });
           throw new SessionExpiredError();
         }
+        // MUTATION ANCHOR: refresh refuses a different login under the lock.
+        if (!sameLogin(expected ?? start, latest)) throw new LoginChangedError();
         const rotatedByPeer =
           latest.sessionVersion !== start.sessionVersion &&
           !isExpiring(latest.expiresAt, this.now(), this.buffer);
@@ -1464,6 +1505,11 @@ export class PyOidcAuthClient {
           return { token: latest, rotated: false };
         }
         this.emit({ type: "refresh-failed", kind, status: res.status });
+        // Another tab's login now owns shared storage: not ours to clear.
+        // MUTATION ANCHOR: rejected refresh keeps another login.
+        if (latest && this.sharesCredential() && !sameLogin(current, latest)) {
+          throw new LoginChangedError();
+        }
         // The old jti is gone forever (strict rotation). Never retry it. This
         // is a real SESSION TRANSITION, not an error return.
         // MUTATION ANCHOR: terminal transition invalidates the known credential.
@@ -1471,7 +1517,10 @@ export class PyOidcAuthClient {
         // access token is a different, still-unexpired bearer that nothing has
         // invalidated, so clearing storage alone leaves it live: the rejected
         // credential must be handed to the transition for revocation.
-        await this.endSessionLocally("refresh-token-rejected", { known: current });
+        await this.endSessionLocally("refresh-token-rejected", {
+          known: current,
+          expectStored: latest?.sessionVersion ?? null,
+        });
         throw new SessionExpiredError();
       }
       this.emit({ type: "refresh-failed", kind, status: res.status });
@@ -1491,7 +1540,17 @@ export class PyOidcAuthClient {
       this.assertLease(lease); // throws
     }
     this.noteTokenRisks(token);
-    await this.persist(token, "refresh", lease);
+    try {
+      await this.persist(
+        token,
+        "refresh",
+        lease,
+        this.degraded ? undefined : current.sessionVersion,
+      );
+    } catch (e) {
+      if (e instanceof LoginChangedError) await this.disownOrphanCredential(handle, token);
+      throw e;
+    }
     this.assertLease(lease);
     this.credentials.release(handle);
     this.crosstab?.post({
@@ -1510,7 +1569,7 @@ export class PyOidcAuthClient {
     // why the logout that the listener started is what has to win.
     // MUTATION ANCHOR: post-event lease validation.
     this.assertLease(lease);
-    return { token, rotated: true };
+    return { token, rotated: true, from: current.sessionVersion };
   }
 
   /**
@@ -1534,7 +1593,12 @@ export class PyOidcAuthClient {
    */
   private async endSessionLocally(
     reason: SessionEndReason,
-    options: { expiredReason?: string; known?: StoredToken | null } = {},
+    options: {
+      expiredReason?: string;
+      known?: StoredToken | null;
+      /** Clear only if storage still holds this version (null: empty). */
+      expectStored?: string | null;
+    } = {},
   ): Promise<void> {
     // MUTATION ANCHOR: terminal refresh generation invalidation.
     // Steps 1 and 2. Without them, an operation that started before this point
@@ -1571,6 +1635,12 @@ export class PyOidcAuthClient {
       try {
         await this.runStorageMutation(async () => {
           invalidate.push(...this.credentials.drainForInvalidation());
+          if (options.expectStored !== undefined && this.sharesCredential()) {
+            const raw = await this.storage.load();
+            const stored = raw ? canonicalizeStoredToken(raw, "storage").sessionVersion : null;
+            // MUTATION ANCHOR: terminal clear only of the expected value.
+            if (stored !== options.expectStored) return;
+          }
           await this.storage.clear(reason);
         });
       } catch {
@@ -1636,6 +1706,9 @@ export class PyOidcAuthClient {
    */
   private sessionEstablishedAt = 0;
 
+  /** The operation of a logout that has not completed yet. */
+  private pendingLogout: { operationId: string; startedAt: number } | null = null;
+
   /**
    * The fingerprint of the session this tab believes it is in.
    *
@@ -1661,7 +1734,7 @@ export class PyOidcAuthClient {
   private isPeerSuccessor(current: StoredToken, latest: StoredToken): boolean {
     if (this.lifecycleIdentity !== "shared-credential") return false;
     if (latest.expiresAt <= current.expiresAt) return false;
-    return subjectOf(current) === subjectOf(latest);
+    return sameLogin(current, latest);
   }
 
   private adoptObservedSession(
@@ -1935,7 +2008,7 @@ export class PyOidcAuthClient {
           // started it. The PUBLIC refresh() captures a fresh lease, which
           // would let a request that began before a logout be retried with the
           // credentials of a login that happened afterwards.
-          token = await this.forcedRefresh(lease);
+          token = await this.forcedRefresh(lease, token);
         } catch (e) {
           if (e instanceof NotAuthenticatedError) throw e; // session ended
           return res; // terminal already emitted session-expired; surface the 401
@@ -1961,10 +2034,14 @@ export class PyOidcAuthClient {
    * lease; that is correct for an application call and wrong for a
    * continuation. Nothing internal may go through it.
    */
-  private forcedRefresh(lease: SessionLease): Promise<StoredToken> {
+  private forcedRefresh(lease: SessionLease, sent: StoredToken): Promise<StoredToken> {
     this.assertLease(lease);
-    return this.refreshWithOutcome(true, lease).then((r) => {
+    return this.refreshWithOutcome(true, lease, sent).then((r) => {
       this.assertLease(lease);
+      // MUTATION ANCHOR: retry only with a continuation of the sent login.
+      if (r.from !== sent.sessionVersion && !sameLogin(sent, r.token)) {
+        throw new LoginChangedError();
+      }
       return r.token;
     });
   }
@@ -2101,8 +2178,13 @@ export class PyOidcAuthClient {
   }): Promise<void> {
     // Bounded opaque id correlating session-cleared with its terminal logout,
     // so a stale message from an older operation cannot release a newer block.
-    const operationId = randomId().slice(0, 16);
-    const startedAt = wallClockMs();
+    // A retry of an incomplete logout keeps its id, so its completion releases
+    // the blocks the earlier attempt left in other tabs.
+    // MUTATION ANCHOR: logout retries keep their operation.
+    const { operationId, startedAt } = this.pendingLogout ?? {
+      operationId: randomId().slice(0, 16),
+      startedAt: wallClockMs(),
+    };
     if (options.postLogoutRedirectUri !== undefined) {
       this.assertRedirectAllowed(
         options.postLogoutRedirectUri,
@@ -2192,15 +2274,21 @@ export class PyOidcAuthClient {
       // not report success - but we still try to invalidate it server-side.
       clearFailed = true;
     }
+    this.pendingLogout = { operationId, startedAt };
     const endingSessionVersion =
       activeToken?.sessionVersion ?? this.currentSessionVersion ?? undefined;
-    this.crosstab?.post({
-      type: "session-cleared",
-      reason: "user-logout",
-      operationId,
-      startedAt,
-      sessionVersion: endingSessionVersion,
-    });
+    // Nothing was cleared after a failed read: peers must keep the only copy
+    // until a retry has captured it for revocation.
+    // MUTATION ANCHOR: failed snapshot is not announced.
+    if (!snapshotFailed) {
+      this.crosstab?.post({
+        type: "session-cleared",
+        reason: "user-logout",
+        operationId,
+        startedAt,
+        sessionVersion: endingSessionVersion,
+      });
+    }
 
     let backendLogoutError: unknown = null;
     if (sm?.logoutEndpoint) {
@@ -2288,6 +2376,7 @@ export class PyOidcAuthClient {
     if (failure) throw failure;
 
     // Only now is the logout genuinely complete everywhere.
+    this.pendingLogout = null;
     this.crosstab?.post({
       type: "logout",
       reason: "user-logout",
@@ -2851,6 +2940,7 @@ export class PyOidcAuthClient {
     token: StoredToken,
     phase: "refresh" | "callback",
     lease: SessionLease,
+    expectStored?: string,
   ): Promise<void> {
     try {
       // Revalidate BEFORE taking the lock, and again after the awaited save:
@@ -2858,6 +2948,15 @@ export class PyOidcAuthClient {
       this.assertLease(lease);
       await this.runStorageMutation(async () => {
         this.assertLease(lease);
+        if (expectStored !== undefined) {
+          const raw = await this.storage.load();
+          // MUTATION ANCHOR: refresh result saved only over its own source.
+          if (
+            (raw ? canonicalizeStoredToken(raw, "storage").sessionVersion : null) !== expectStored
+          ) {
+            throw new LoginChangedError();
+          }
+        }
         await this.storage.save(token);
         // If the session ended DURING the save, undo it rather than leave a
         // live credential behind a completed logout.
@@ -2875,7 +2974,7 @@ export class PyOidcAuthClient {
       // A SECURITY-POLICY rejection is not a capacity problem: converting it
       // into memory degradation would retain exactly the credential the
       // storage just refused. Only a genuine write failure degrades.
-      if (e instanceof StorageContractError) throw e;
+      if (e instanceof StorageContractError || e instanceof LoginChangedError) throw e;
       // The server already deleted the old jti before minting this one, so
       // discarding it here would strand the session with no signal at all.
       // Keep it in memory, report it, and let the caller carry on with a
@@ -3358,12 +3457,20 @@ export class PyOidcAuthClient {
     return this.lifecycleIdentity === "shared-credential";
   }
 
-  private clearForTerminalLifecycle(mirror: StoredToken | null): Promise<void> {
-    return this.clearForPeerLifecycle(mirror);
+  private clearForTerminalLifecycle(mirror: StoredToken | null, ending?: string): Promise<void> {
+    return this.clearForPeerLifecycle(mirror, ending);
   }
 
-  private async clearForPeerLifecycle(mirror: StoredToken | null = null): Promise<void> {
+  private async clearForPeerLifecycle(
+    mirror: StoredToken | null = null,
+    ending?: string,
+  ): Promise<void> {
     (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
+    if (ending !== undefined && this.sharesCredential()) {
+      const raw = await this.storage.load();
+      // MUTATION ANCHOR: peer clear only of the session it names.
+      if (raw && canonicalizeStoredToken(raw, "storage").sessionVersion !== ending) return;
+    }
     // A per-tab credential is this tab's own grant; the peer's logout did not
     // revoke it, so this tab does.
     const own: StoredToken[] = [];
@@ -3422,6 +3529,8 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: stale session-cleared rejection.
       if (!this.messageTargetsThisSession(message)) return;
       if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
+      // MUTATION ANCHOR: peer logout cancels earlier logins.
+      if (message.reason === "user-logout") this.cancelLoginsBefore(message.startedAt);
       const owned = this.gate.block();
       const epoch = this.peerEpoch;
       const op: PeerOperation = { block: owned, epoch, settled: false };
@@ -3435,7 +3544,7 @@ export class PyOidcAuthClient {
       this.gate.beginPendingOp();
       // Routed through the SAME queue as persistence and logout clearing, so a
       // peer clear cannot interleave with a save that is already in flight.
-      void this.runStorageMutation(() => this.clearForPeerLifecycle(mirror))
+      void this.runStorageMutation(() => this.clearForPeerLifecycle(mirror, message.sessionVersion))
         .then(() => {
           this.gate.endPendingOp();
           op.settled = true;
@@ -3470,6 +3579,8 @@ export class PyOidcAuthClient {
       // is about the session we are actually in.
       if (!tracked && !this.messageTargetsThisSession(message)) return;
       if (message.reason === "refresh-token-rejected" && !this.sharesCredential()) return;
+      // MUTATION ANCHOR: terminal logout cancels earlier logins.
+      if (message.reason === "user-logout") this.cancelLoginsBefore(message.startedAt);
       const held = tracked?.block ?? this.gate.block();
       const epoch = tracked?.epoch ?? this.peerEpoch;
       this.peerOperations.delete(key);
@@ -3480,7 +3591,9 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: the terminal message is a real invalidation.
       // For a tab that MISSED `session-cleared` this is the only chance to
       // drop the credential, so reaching here must actually clear storage.
-      void this.runStorageMutation(() => this.clearForTerminalLifecycle(mirror))
+      void this.runStorageMutation(() =>
+        this.clearForTerminalLifecycle(mirror, message.sessionVersion),
+      )
         .then(() => {
           this.gate.endPendingOp();
           if (epoch !== this.peerEpoch) {
@@ -3491,7 +3604,8 @@ export class PyOidcAuthClient {
           }
           this.adoptObservedSession(null);
           this.gate.terminate();
-          this.emit({ type: "logout", localOnly: true });
+          // MUTATION ANCHOR: peer logout completion waits for its revocations.
+          if (!this.credentials.hasPending()) this.emit({ type: "logout", localOnly: true });
           this.gate.release(held);
         })
         .catch(() => {
@@ -3721,6 +3835,26 @@ export class PyOidcAuthClient {
   }
 
   /** Read-and-delete the pending login transaction, if any. */
+  /** Cancel a pending login and return path that began before `startedAt`. */
+  private cancelLoginsBefore(startedAt: number): void {
+    if (typeof sessionStorage === "undefined") return;
+    let began: unknown;
+    try {
+      const raw = sessionStorage.getItem(this.txnKey());
+      if (raw === null) {
+        this.removeSession(this.nextKey());
+        return;
+      }
+      began = (JSON.parse(raw) as { startedAt?: unknown }).startedAt;
+    } catch {
+      began = undefined;
+    }
+    // MUTATION ANCHOR: a later login survives a peer logout.
+    if (typeof began === "number" && began > startedAt) return;
+    this.removeSession(this.txnKey());
+    this.removeSession(this.nextKey());
+  }
+
   private consumeLoginTransaction(): { id: string; at: number } | null {
     if (typeof sessionStorage === "undefined") return null;
     let raw: string | null = null;
