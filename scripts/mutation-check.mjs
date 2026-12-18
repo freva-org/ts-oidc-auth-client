@@ -964,6 +964,31 @@ const MUTATIONS = [
     test: "tests/session-ownership.test.ts",
     only: "keeps a login started after the peer's logout began",
   },
+  {
+    name: "expired broker refresh result accepted",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: expired broker refresh result refused.\n    if (isExpired(token.expiresAt, this.now(), 0)) {",
+    replace: "    // MUTATION ANCHOR: expired broker refresh result refused.\n    if (false) {",
+    test: "tests/refresh-results.test.ts",
+    only: "broker: no token-refreshed event and no request with the expired token",
+  },
+  {
+    name: "expired managed refresh result accepted",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: expired managed refresh result refused.\n    if (token && isExpired(token.expiresAt, this.now(), 0)) {",
+    replace: "    // MUTATION ANCHOR: expired managed refresh result refused.\n    if (false) {",
+    test: "tests/refresh-results.test.ts",
+    only: "managed: an expired provider token is not reported as a refresh",
+  },
+  {
+    name: "refused managed refresh keeps the cache",
+    file: "src/client.ts",
+    find: '      // MUTATION ANCHOR: a refused managed refresh drops the cache.\n      if (kind === "terminal_invalid_session") {',
+    replace:
+      "      // MUTATION ANCHOR: a refused managed refresh drops the cache.\n      if (false) {",
+    test: "tests/refresh-results.test.ts",
+    only: "drops the cached token when the backend refuses the session",
+  },
 ];
 
 let failures = 0;

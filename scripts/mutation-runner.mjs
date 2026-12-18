@@ -127,7 +127,10 @@ export function classifyRun(result, { targeted }) {
   // 2. A package manager refused before Vitest was ever reached. Checked ahead
   //    of the Vitest-specific patterns because this output contains none of
   //    them, and would otherwise fall through to the generic branch below.
-  for (const pattern of LAUNCH_FAILURES) {
+  //    Once Vitest has reported a summary, the same strings (a DNS error such
+  //    as EAI_AGAIN) are test output, not a launch failure.
+  const vitestReported = TESTS_FAILED.test(out) || TESTS_PASSED.test(out);
+  for (const pattern of vitestReported ? [] : LAUNCH_FAILURES) {
     if (pattern.test(out)) {
       return {
         verdict: "infrastructure",

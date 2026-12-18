@@ -2,9 +2,9 @@
   "note": "sha256 of every file under src/. Refresh with `npm run manifest:refresh` in the same commit as any intentional src/ change.",
   "generatedFrom": "@freva-org/ts-oidc-auth-client@2608.0.2",
   "fileCount": 15,
-  "treeSha256": "f5cc0fc5c0a008ab011a07c2582ac07708e10e950212885681aea1f517a5eeb7",
+  "treeSha256": "0b4efbdf63bd662ac27252dbc927e6a90d3cbf61d87ee14c0a8675df98c52632",
   "files": {
-    "src/client.ts": "0507472c354f211c1d836e5cb1be14faafcbbf03f0cfcd8465ba8c6a174fa9a4",
+    "src/client.ts": "d4691ea2d3b733c076d3f113692b36af434c0a57a979b3bcc14ec94857e88d24",
     "src/crosstab.ts": "0a6e0656fb39de481e8885ccc099c7b5919e4ee06a2d05c17220218c3a7262ff",
     "src/index.ts": "7ead47dd9b33efd88d21b44cec2c02a4b52a23dea2c278c488929cc207e3d482",
     "src/jwt.ts": "ad0dd8e9627d56449a8cf244f2e3e7cc06b4918345a732690d1adb1f52cfc405",
@@ -12,12 +12,12 @@
     "src/session.ts": "a2ea41e8a60f99f21d283047545b196968a276cc37ae6de3b1e83a0831aa79a2",
     "src/storage/cookie.ts": "6ac45dc5ac23cbf620d4da92de83910394d9b8ca68491d3a02d035e291de6b5b",
     "src/storage/memory.ts": "ed2d0f0d8598bfc31aa24e635dbb11824b752fb0556856c6eb65c792bc3fa992",
-    "src/storage/serverManaged.ts": "5ce1c7e03a45e608ef4fc805372847ab9e4478649409b73d93a46e19b43d2e57",
+    "src/storage/serverManaged.ts": "63ff45161da77d2edc050e49445aa468169d2dc4f316963ae770f28549ef09c0",
     "src/token.ts": "8d28b6c5779838dab4b827d059c2e7ae5d336570adf57a943c99610fa30ce563",
     "src/trim.ts": "83317f88fead5ac4eccc26e4731e16b14625ea4aee27bd31f00983a5b914cacb",
     "src/types.ts": "938e188c950a9e0ad2bb81625f6a735906e8b0033d0d14a56b127059d612bff4",
     "src/unsafe-compat.ts": "34e2156f2a8068dbff3f577b35d904a37774633100415aab1cb558b2b6a1e712",
-    "src/url.ts": "5ff87ca26f16e93db31afcbe412a313d1d3ecbce5283af3953f79d98870c6ecc",
+    "src/url.ts": "7d6fb308f08763e311720e853d97532a59c897e0ce0cc3ecdb8012850090cd5b",
     "src/validate.ts": "24f1ab50e149f71cf7b3559840355fd3300ca3058ee8e63bbb51a5cc70769f52"
   }
 }

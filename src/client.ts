@@ -21,6 +21,7 @@ import {
   summarizeToken,
 } from "./token.js";
 import {
+  isRequestLike,
   OriginNotAllowedError,
   RedirectNotAllowedError,
   buildAllowedOrigins,
@@ -57,6 +58,7 @@ import {
   validateCallOptions,
 } from "./validate.js";
 import type {
+  RefreshFailureKind,
   AuthConfig,
   SecurityWarningCode,
   AuthEvent,
@@ -106,6 +108,7 @@ interface ServerManagedLike {
   acknowledgedRefreshCapableToken?: boolean;
   csrfHeaders?: () => Promise<Record<string, string>>;
   peek?: () => StoredToken | null;
+  forceRefresh?: () => Promise<{ token: StoredToken | null; status?: number }>;
   onDiscardedMint?: (sink: (token: StoredToken) => void) => void;
 }
 
@@ -1226,7 +1229,11 @@ export class PyOidcAuthClient {
       // session-invalidated error must never become the stale-token fallback.
       // MUTATION ANCHOR: refresh failure-branch lease validation.
       this.assertLease(lease);
-      if (e instanceof RefreshError && !isExpired(token.expiresAt, this.now(), this.skew)) {
+      if (
+        e instanceof RefreshError &&
+        e.kind !== "terminal_invalid_session" &&
+        !isExpired(token.expiresAt, this.now(), this.skew)
+      ) {
         // Transient failure but the current token is still valid: use it.
         return token;
       }
@@ -1529,6 +1536,18 @@ export class PyOidcAuthClient {
     }
 
     const token = normalizeTokenResponse(JSON.parse(bodyText), this.now());
+    // MUTATION ANCHOR: expired broker refresh result refused.
+    if (isExpired(token.expiresAt, this.now(), 0)) {
+      this.credentials.register(handle, token);
+      await this.disownOrphanCredential(handle, token);
+      this.emit({ type: "refresh-failed", kind: "unknown", status: res.status });
+      this.assertLease(lease);
+      throw new RefreshError(
+        "unknown",
+        res.status,
+        "The refreshed access token is already expired.",
+      );
+    }
     // Register BEFORE the lease check. The server has already minted this
     // credential; if the session ended in the meantime it is an orphan that is
     // live server-side, and something has to invalidate it.
@@ -1849,19 +1868,24 @@ export class PyOidcAuthClient {
       }
       this.assertLease(lease); // after the health response
     }
-    // Routed through the same queue as every other mutation, so it cannot
-    // interleave with a logout's snapshot-and-clear.
-    await this.runStorageMutation(() => this.storage.clear("manual"));
-    this.assertLease(lease);
     // MUTATION ANCHOR: server-managed mints enter the reservation lifecycle.
     // A tokenProvider or token endpoint is a credential-producing boundary
     // exactly like POST /token, so what it mints is tracked the same way.
     const handle = this.reserveCredential("refresh() (server-managed)");
-    let token: StoredToken | null;
+    let token: StoredToken | null = null;
+    let status: number | undefined;
     try {
-      token = await this.storage.load();
+      // The cached token is kept until the backend answers: a transient
+      // failure must not throw away a token that is still valid.
+      if (sm?.forceRefresh) ({ token, status } = await sm.forceRefresh());
     } finally {
       this.credentials.releaseReservation(handle);
+    }
+    // MUTATION ANCHOR: expired managed refresh result refused.
+    if (token && isExpired(token.expiresAt, this.now(), 0)) {
+      (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
+      token = null;
+      status = undefined;
     }
     if (token) this.credentials.register(handle, token);
     // The token provider / token endpoint is another unbounded boundary, and
@@ -1872,10 +1896,21 @@ export class PyOidcAuthClient {
     this.assertLease(lease);
     this.credentials.release(handle);
     if (!token) {
-      this.emit({ type: "refresh-failed", kind: "unknown" });
+      const kind: RefreshFailureKind =
+        status === undefined
+          ? "unknown"
+          : status === 0
+            ? "transient_network"
+            : classifyRefreshStatus(status);
+      // MUTATION ANCHOR: a refused managed refresh drops the cache.
+      if (kind === "terminal_invalid_session") {
+        await this.runStorageMutation(() => this.storage.clear("manual"));
+      }
+      this.assertLease(lease);
+      this.emit({ type: "refresh-failed", kind, ...(status ? { status } : {}) });
       throw new RefreshError(
-        "unknown",
-        undefined,
+        kind,
+        status || undefined,
         "ServerManagedStorage could not obtain a token from its endpoint; " +
           "run diagnose() to check tokenEndpoint/healthUrl reachability.",
       );
@@ -3140,7 +3175,7 @@ export class PyOidcAuthClient {
     // Never `new Request(href, request)`: that reads the body as a stream and
     // turns ordinary bodies into streaming uploads.
     let request: Request;
-    if (typeof input === "object" && input instanceof Request) {
+    if (isRequestLike(input)) {
       request = new Request(input, init);
       if (request.url !== dest.href) {
         throw new AuthError(
@@ -3154,10 +3189,9 @@ export class PyOidcAuthClient {
     this.assertRequestModeAllowed(request, what);
     // A stream body can be sent once. Anything else can be replayed for the
     // single 401 retry.
-    const hadStreamBody =
-      typeof input === "object" && input instanceof Request
-        ? input.bodyUsed === false && init.body === undefined && input.body !== null
-        : false;
+    const hadStreamBody = isRequestLike(input)
+      ? input.bodyUsed === false && init.body === undefined && input.body !== null
+      : false;
     const replayable = !(init.body instanceof ReadableStream) && !hadStreamBody;
     return { request, dest, replayable };
   }

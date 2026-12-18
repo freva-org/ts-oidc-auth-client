@@ -54,12 +54,31 @@ function configBase(): string | undefined {
  * Returns null when it cannot be resolved or is syntactically hostile -
  * callers treat that as "cannot police this, refuse".
  */
+/**
+ * A Request from any realm (a same-origin iframe's Request fails this
+ * window's `instanceof Request`).
+ */
+export function isRequestLike(input: unknown): input is Request {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    typeof (input as Request).url === "string" &&
+    typeof (input as Request).clone === "function" &&
+    typeof (input as Request).method === "string"
+  );
+}
+
 export function resolveRequestUrl(input: RequestInfo | URL): URL | null {
   // Read `href`/`url` ONCE, right now. A caller-owned `URL` object is mutable:
   // validating it and then handing the same object to fetch lets the origin
   // change in between (during token loading), so everything downstream must
   // work from this immutable snapshot.
-  const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const raw =
+    typeof input === "string"
+      ? input
+      : isRequestLike(input)
+        ? input.url
+        : (input as { href?: unknown }).href;
   if (typeof raw !== "string") return null;
   // A backslash is normalized to "/" by the URL parser, which is exactly how
   // "/\evil.example" becomes protocol-relative. Refuse to guess.

@@ -31,6 +31,8 @@ function mk(o: Partial<AuthConfig> & { storage: TokenStorage }) {
     now: () => NOW,
     navigate: (u) => navigated.push(u),
     onEvent: (e) => events.push(e),
+    // No test reaches the network: revocations and other calls get a stub.
+    fetchImpl: (async () => new Response("{}", { status: 200 })) as typeof fetch,
     ...o,
     security: { allowInsecureTransport: true, warnOnBrowserReadableRefresh: false, ...o.security },
   });

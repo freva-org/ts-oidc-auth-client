@@ -166,6 +166,22 @@ const cases = [
     targeted: true,
     want: "survived",
   },
+  {
+    name: "a DNS error printed by a test that then failed",
+    result: {
+      status: 1,
+      stdout: " Test Files  1 failed (1)\n      Tests  1 failed | 3 skipped (4)",
+      stderr: "Error: getaddrinfo EAI_AGAIN api.test",
+    },
+    targeted: true,
+    want: "killed",
+  },
+  {
+    name: "a DNS error before Vitest reported anything",
+    result: { status: 1, stdout: "", stderr: "npm error getaddrinfo EAI_AGAIN registry" },
+    targeted: true,
+    want: "infrastructure",
+  },
 ];
 
 for (const c of cases) {

@@ -119,6 +119,29 @@ const results = await eachBrowser(async (browser) => {
       await attempt("bearerRetry", () =>
         bearer.fetch(`${A}/retry`, { method: "POST", headers: json, body: JSON_BODY }),
       );
+      const frame = document.createElement("iframe");
+      frame.src = `${A}/`;
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        document.body.appendChild(frame);
+      });
+      const FrameRequest = frame.contentWindow.Request;
+      const frameInit = {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Custom": "kept" },
+        body: JSON_BODY,
+        cache: "no-store",
+      };
+      const built = await bearer.buildRequest(new FrameRequest(`${A}/frame-built`, frameInit));
+      r.frameBuilt = {
+        method: built.method,
+        custom: built.headers.get("X-Custom"),
+        cache: built.cache,
+        body: await built.text(),
+      };
+      await attempt("frameFetch", () =>
+        bearer.fetch(new FrameRequest(`${A}/frame-fetch`, frameInit)),
+      );
       await attempt("bearerNoCors", () =>
         bearer.fetch(`${A}/bearer-nocors`, { method: "POST", mode: "no-cors" }),
       );
@@ -176,6 +199,15 @@ const results = await eachBrowser(async (browser) => {
   expect(j?.body === JSON_BODY, "/bff-json body");
   expect(j?.csrf === "csrf-value", "/bff-json csrf");
   expect(j?.cookie?.includes("session="), "/bff-json cookie");
+  expect(
+    out.frameBuilt.method === "POST" &&
+      out.frameBuilt.custom === "kept" &&
+      out.frameBuilt.cache === "no-store" &&
+      out.frameBuilt.body === JSON_BODY,
+    "iframe Request copied by buildRequest",
+  );
+  const fr = one("/frame-fetch");
+  expect(fr?.method === "POST" && fr?.body === JSON_BODY, "iframe Request sent by fetch");
   expect(out.bearerNoCors === "threw:AuthError", "bearer no-cors refused");
   expect(out.bffNoCors === "threw:AuthError", "bff no-cors refused");
   expect(
@@ -192,6 +224,7 @@ const results = await eachBrowser(async (browser) => {
     detail:
       `bytes native/string/request/retry/bff=${bodyOf("/native")}/${bodyOf("/bearer-string")}` +
       `/${bodyOf("/bearer-request")}/${bodyOf("/retry")}/${bodyOf("/bff-json")}` +
+      ` frame=${out.frameBuilt.method}/${bodyOf("/frame-fetch")}` +
       ` noCors(bearer,bff)=${out.bearerNoCors},${out.bffNoCors}` +
       (failures.length ? ` FAILED: ${failures.join("; ")}` : ""),
   };

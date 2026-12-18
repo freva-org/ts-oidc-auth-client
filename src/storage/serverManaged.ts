@@ -327,8 +327,29 @@ export class ServerManagedStorage implements TokenStorage {
   }
 
   private async pull(): Promise<StoredToken | null> {
+    return (await this.pullWithStatus()).token;
+  }
+
+  /**
+   * Ask the backend for a new token without dropping the cached one first: a
+   * transient failure keeps a still-valid token usable. `status` is the HTTP
+   * status of a refusal (0: no response).
+   */
+  forceRefresh(): Promise<{ token: StoredToken | null; status?: number }> {
+    if (this.options.transport === "bff") return Promise.resolve({ token: null });
+    const mine = this.pullWithStatus();
+    const tokenOnly: Promise<StoredToken | null> = mine
+      .then((r) => r.token)
+      .finally(() => {
+        if (this.inflight === tokenOnly) this.inflight = null;
+      });
+    this.inflight = tokenOnly;
+    return mine;
+  }
+
+  private async pullWithStatus(): Promise<{ token: StoredToken | null; status?: number }> {
     const opts = this.options;
-    if (opts.transport !== "bearer-from-endpoint") return null;
+    if (opts.transport !== "bearer-from-endpoint") return { token: null };
     const startedAt = this.epoch;
     const store = (token: StoredToken | null): StoredToken | null => {
       // A clear() during the await means this result is stale.
@@ -349,16 +370,15 @@ export class ServerManagedStorage implements TokenStorage {
         const provided = (await opts.tokenProvider()) ?? null;
         // A tokenProvider is caller code: canonicalize before the value is
         // ever used as a credential.
-        return store(
-          provided
-            ? this.enforceContract(canonicalizeStoredToken(provided, "token-provider"))
-            : null,
-        );
+        if (!provided) return { token: store(null) };
+        return {
+          token: store(this.enforceContract(canonicalizeStoredToken(provided, "token-provider"))),
+        };
       }
-      if (!opts.tokenEndpoint) return null;
+      if (!opts.tokenEndpoint) return { token: null };
       const csrf = await this.csrfHeaders();
       // MUTATION ANCHOR: no token pull after a clear.
-      if (this.epoch !== startedAt) return null;
+      if (this.epoch !== startedAt) return { token: null };
       const doFetch = opts.fetchImpl ?? fetch;
       const controller = new AbortController();
       // Covers the body too: a stalled body would otherwise hold the pull open.
@@ -376,9 +396,9 @@ export class ServerManagedStorage implements TokenStorage {
           headers: { Accept: "application/json", ...csrf },
           signal: controller.signal,
         });
-        if (!res.ok) return null;
+        if (!res.ok) return { token: null, status: res.status };
         const json: unknown = await res.json();
-        return store(this.enforceContract(normalizeTokenResponse(json)));
+        return { token: store(this.enforceContract(normalizeTokenResponse(json))) };
       } finally {
         clearTimeout(timer);
       }
@@ -388,7 +408,7 @@ export class ServerManagedStorage implements TokenStorage {
       if (e instanceof StorageContractError || e instanceof CsrfUnavailableError) {
         throw e;
       }
-      return null;
+      return { token: null, status: 0 };
     }
   }
 
