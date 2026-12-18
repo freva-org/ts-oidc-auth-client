@@ -779,6 +779,14 @@ const MUTATIONS = [
     test: "tests/review-regressions.test.ts",
     only: "does not rotate its own token for a 401 on the caller's Authorization",
   },
+  {
+    name: "failed logout snapshot treated as empty",
+    file: "src/client.ts",
+    find: "            // MUTATION ANCHOR: failed logout snapshot.\n            snapshotFailed = true;",
+    replace: "            // MUTATION ANCHOR: failed logout snapshot.",
+    test: "tests/review-regressions.test.ts",
+    only: "reports an incomplete logout, keeps the credential and revokes it on retry",
+  },
 ];
 
 let failures = 0;

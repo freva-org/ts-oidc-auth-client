@@ -2123,6 +2123,7 @@ export class PyOidcAuthClient {
     const degradedSnapshot = this.degraded;
     this.degraded = null;
     let clearFailed = false;
+    let snapshotFailed = false;
     // Collected inside the queued step so a clear that REJECTS still leaves us
     // holding everything we found - the credential is then demonstrably still
     // present, which is exactly when revocation matters most.
@@ -2168,10 +2169,12 @@ export class PyOidcAuthClient {
               activeToken ??= active;
             }
           } catch {
-            /* unreadable storage is still cleared below */
+            // Not an empty store: keep it so a retry can read and revoke it.
+            // MUTATION ANCHOR: failed logout snapshot.
+            snapshotFailed = true;
           }
         }
-        await this.storage.clear("logout");
+        if (!snapshotFailed) await this.storage.clear("logout");
       });
     } catch {
       // A local clear that fails means the credential is STILL THERE. We must
@@ -2255,6 +2258,13 @@ export class PyOidcAuthClient {
     }
 
     const failure = backendLogoutError ?? revocationError;
+    if (snapshotFailed) {
+      throw new IncompleteLogoutError(
+        "Logout incomplete: local credential storage could not be read, so the " +
+          "credential was neither revoked nor removed. Authenticated requests " +
+          "stay blocked in this tab; call logout() again to retry.",
+      );
+    }
     if (clearFailed) {
       // Fixed, redacted: the storage's own error text is not ours to forward.
       throw new IncompleteLogoutError(

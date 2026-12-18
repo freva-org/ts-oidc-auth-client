@@ -227,3 +227,42 @@ describe("auth.fetch request rules", () => {
     expect(sent.map((s) => s.url)).toEqual([API]);
   });
 });
+
+describe("logout after a failed storage read", () => {
+  it("reports an incomplete logout, keeps the credential and revokes it on retry", async () => {
+    const jwt = makeJwt({ sub: "u", jti: "only", exp: NOW + 3600 });
+    let cur: StoredToken | null = stored(jwt, NOW + 3600);
+    let failNextLoad = false;
+    const storage: TokenStorage = {
+      kind: "custom",
+      persistent: true,
+      load: () => {
+        if (failNextLoad) {
+          failNextLoad = false;
+          throw new Error("io");
+        }
+        return cur;
+      },
+      save: (t) => {
+        cur = t;
+      },
+      clear: () => {
+        cur = null;
+      },
+    };
+    const { client, sent, events } = mk(storage, () => jsonRes({}));
+    await client.getToken();
+
+    failNextLoad = true;
+    await expect(client.logout({ localOnly: true })).rejects.toThrow(/could not be read/);
+    expect(sent.filter((s) => s.url === `${BASE}/revoke`)).toEqual([]);
+    expect(cur?.accessToken).toBe(jwt);
+    expect(events.some((e) => e.type === "logout")).toBe(false);
+    await expect(client.fetch(API)).rejects.toThrow();
+
+    await client.logout({ localOnly: true });
+    expect(sent.filter((s) => s.url === `${BASE}/revoke`).length).toBeGreaterThan(0);
+    expect(cur).toBeNull();
+    expect(events.some((e) => e.type === "logout")).toBe(true);
+  });
+});
