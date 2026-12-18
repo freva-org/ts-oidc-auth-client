@@ -112,6 +112,9 @@ export class CredentialRegistry {
    * is an orphan the moment it lands.
    */
   private readonly cancelled = new Set<CredentialHandle>();
+  /** Candidates a logout took over: that logout revokes them, not their operation. */
+  private readonly drained = new Set<CredentialHandle>();
+  private readonly registeredAt = new Map<CredentialHandle, number>();
 
   constructor(private readonly maxTracked = 32) {}
 
@@ -146,6 +149,7 @@ export class CredentialRegistry {
   register(handle: CredentialHandle, token: StoredToken): void {
     this.reserved.delete(handle);
     this.candidates.set(handle, token);
+    this.registeredAt.set(handle, Date.now());
   }
 
   /**
@@ -168,6 +172,13 @@ export class CredentialRegistry {
     this.reserved.delete(handle);
     this.candidates.delete(handle);
     this.cancelled.delete(handle);
+    this.drained.delete(handle);
+    this.registeredAt.delete(handle);
+  }
+
+  /** True when a logout took this operation's credential for revocation. */
+  wasDrained(handle: CredentialHandle): boolean {
+    return this.drained.has(handle);
   }
 
   /**
@@ -212,7 +223,7 @@ export class CredentialRegistry {
    * is usable again, and the handle is remembered so a response that arrives
    * afterwards is classified as an orphan rather than as a normal completion.
    */
-  drainForInvalidation(): StoredToken[] {
+  drainForInvalidation(issuedBefore?: number): StoredToken[] {
     const out: StoredToken[] = [];
     const seen = new Set<string>();
     const add = (t: StoredToken) => {
@@ -221,10 +232,19 @@ export class CredentialRegistry {
       seen.add(key);
       out.push(t);
     };
-    for (const t of this.candidates.values()) add(t);
-    this.candidates.clear();
-    for (const handle of this.reserved) this.cancelled.add(handle);
-    this.reserved.clear();
+    for (const [handle, t] of this.candidates) {
+      // A peer's logout only takes credentials issued before it began.
+      if (issuedBefore !== undefined && (this.registeredAt.get(handle) ?? 0) > issuedBefore) {
+        continue;
+      }
+      add(t);
+      this.candidates.delete(handle);
+      this.drained.add(handle);
+    }
+    if (issuedBefore === undefined) {
+      for (const handle of this.reserved) this.cancelled.add(handle);
+      this.reserved.clear();
+    }
     for (const t of this.pending.values()) add(t);
     return out;
   }

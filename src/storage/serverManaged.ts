@@ -100,6 +100,8 @@ export type ServerManagedOptions =
       timeoutMs?: number;
     };
 
+type PullResult = { token: StoredToken | null; status?: number };
+
 export class ServerManagedStorage implements TokenStorage {
   readonly kind = "server-managed" as const;
   readonly persistent = true;
@@ -143,7 +145,10 @@ export class ServerManagedStorage implements TokenStorage {
   /** A frozen private snapshot. The caller-owned object is never retained. */
   private readonly options: ServerManagedOptions;
   private cache: StoredToken | null = null;
-  private inflight: Promise<StoredToken | null> | null = null;
+  private inflight: Promise<PullResult> | null = null;
+  /** Pull order: a newer pull's result is never overwritten by an older one. */
+  private pullSeq = 0;
+  private committedSeq = 0;
   /** Bumped by clear(); a pull started before the bump may not store its result. */
   private epoch = 0;
 
@@ -315,19 +320,21 @@ export class ServerManagedStorage implements TokenStorage {
       return this.cache;
     }
     // Single-flight the backend pull: concurrent loads share one mint.
-    if (!this.inflight) {
-      // Identity-checked cleanup: a completed OLD pull must not null the
-      // pointer belonging to a newer one started after a clear().
-      const mine: Promise<StoredToken | null> = this.pull().finally(() => {
-        if (this.inflight === mine) this.inflight = null;
-      });
-      this.inflight = mine;
-    }
-    return this.inflight;
+    return (this.inflight ?? this.startPull()).then((r) => r.token);
   }
 
-  private async pull(): Promise<StoredToken | null> {
-    return (await this.pullWithStatus()).token;
+  /** One tracked promise per pull; callers derive what they need from it. */
+  private startPull(): Promise<PullResult> {
+    const mine = this.pullWithStatus();
+    // Identity-checked cleanup: a completed OLD pull must not null the
+    // pointer belonging to a newer one. Handles rejection, so the tracked
+    // promise never rejects unobserved.
+    const done = () => {
+      if (this.inflight === mine) this.inflight = null;
+    };
+    mine.then(done, done);
+    this.inflight = mine;
+    return mine;
   }
 
   /**
@@ -335,22 +342,16 @@ export class ServerManagedStorage implements TokenStorage {
    * transient failure keeps a still-valid token usable. `status` is the HTTP
    * status of a refusal (0: no response).
    */
-  forceRefresh(): Promise<{ token: StoredToken | null; status?: number }> {
+  forceRefresh(): Promise<PullResult> {
     if (this.options.transport === "bff") return Promise.resolve({ token: null });
-    const mine = this.pullWithStatus();
-    const tokenOnly: Promise<StoredToken | null> = mine
-      .then((r) => r.token)
-      .finally(() => {
-        if (this.inflight === tokenOnly) this.inflight = null;
-      });
-    this.inflight = tokenOnly;
-    return mine;
+    return this.startPull();
   }
 
-  private async pullWithStatus(): Promise<{ token: StoredToken | null; status?: number }> {
+  private async pullWithStatus(): Promise<PullResult> {
     const opts = this.options;
     if (opts.transport !== "bearer-from-endpoint") return { token: null };
     const startedAt = this.epoch;
+    const seq = ++this.pullSeq;
     const store = (token: StoredToken | null): StoredToken | null => {
       // A clear() during the await means this result is stale.
       if (this.epoch !== startedAt) {
@@ -362,6 +363,9 @@ export class ServerManagedStorage implements TokenStorage {
         if (token) this.reportDiscardedMint(token);
         return null;
       }
+      // MUTATION ANCHOR: an older pull never replaces a newer result.
+      if (seq < this.committedSeq) return token;
+      this.committedSeq = seq;
       this.cache = token;
       return token;
     };

@@ -989,6 +989,101 @@ const MUTATIONS = [
     test: "tests/refresh-results.test.ts",
     only: "drops the cached token when the backend refuses the session",
   },
+  {
+    name: "older managed pull replaces a newer result",
+    file: "src/storage/serverManaged.ts",
+    find: "      // MUTATION ANCHOR: an older pull never replaces a newer result.\n      if (seq < this.committedSeq) return token;",
+    replace: "      // MUTATION ANCHOR: an older pull never replaces a newer result.",
+    test: "tests/managed-round-three.test.ts",
+    only: "keeps the refresh result when a cold load finishes last",
+  },
+  {
+    name: "custom managed adapters lose refresh",
+    file: "src/client.ts",
+    find: '        // MUTATION ANCHOR: custom managed adapters refresh by clear and load.\n        await this.runStorageMutation(() => this.storage.clear("manual"));',
+    replace: "        // MUTATION ANCHOR: custom managed adapters refresh by clear and load.",
+    test: "tests/managed-round-three.test.ts",
+    only: "still refreshes existing managed adapters using the public TokenStorage interface",
+  },
+  {
+    name: "memory recovery skips its divergence point",
+    file: "src/client.ts",
+    find: "        // MUTATION ANCHOR: memory recovery compares against its divergence point.\n        this.degraded\n          ? this.sharesCredential()\n            ? this.degradedFrom\n            : undefined\n          : current.sessionVersion,",
+    replace:
+      "        // MUTATION ANCHOR: memory recovery compares against its divergence point.\n        this.degraded ? undefined : current.sessionVersion,",
+    test: "tests/ownership-round-three.test.ts",
+    only: "keeps the right login when writes recover (replacement = true)",
+  },
+  {
+    name: "memory copy ignores a logout of its shared login",
+    file: "src/client.ts",
+    find: "          // MUTATION ANCHOR: a memory copy follows the shared login it came from.\n          (this.degraded !== null && message.sessionVersion === this.degradedFrom)",
+    replace:
+      "          // MUTATION ANCHOR: a memory copy follows the shared login it came from.\n          false",
+    test: "tests/ownership-round-three.test.ts",
+    only: "retires the memory copy when a peer logs out the original shared login",
+  },
+  {
+    name: "peer logout leaves the memory copy unrevoked",
+    file: "src/client.ts",
+    find: "      // MUTATION ANCHOR: peer logout revokes the memory copy.\n      if (mirror) own.push(mirror);",
+    replace: "      // MUTATION ANCHOR: peer logout revokes the memory copy.",
+    test: "tests/ownership-round-three.test.ts",
+    only: "retires the memory copy when a peer logs out the original shared login",
+  },
+  {
+    name: "peer logout leaves issued credentials to their operations",
+    file: "src/client.ts",
+    find: "      // MUTATION ANCHOR: peer logout takes earlier issued credentials.\n      if (issuedBefore !== undefined)\n        own.push(...this.credentials.drainForInvalidation(issuedBefore));",
+    replace: "      // MUTATION ANCHOR: peer logout takes earlier issued credentials.",
+    test: "tests/session-ownership.test.ts",
+    only: "a peer revokes a queued callback credential before it reports logout",
+  },
+  {
+    name: "callback revokes a credential a logout already took",
+    file: "src/client.ts",
+    find: "        // MUTATION ANCHOR: an unstored callback credential is accounted for.\n        if (this.credentials.wasDrained(handle)) this.credentials.release(handle);\n        else await this.disownOrphanCredential(handle, token);",
+    replace:
+      "        // MUTATION ANCHOR: an unstored callback credential is accounted for.\n        await this.disownOrphanCredential(handle, token);",
+    test: "tests/ownership-round-three.test.ts",
+    only: "a peer logout accounts for a callback result queued for the write lock",
+  },
+  {
+    name: "logout retry takes a later login",
+    file: "src/client.ts",
+    find: "            // MUTATION ANCHOR: a logout retry only takes the login it started for.\n            if (active && retry && !owned.has(active.sessionVersion)) {",
+    replace:
+      "            // MUTATION ANCHOR: a logout retry only takes the login it started for.\n            if (false) {",
+    test: "tests/ownership-round-three.test.ts",
+    only: "a retry after a failed revoke does not remove a later login",
+  },
+  {
+    name: "logout clears a login written during its snapshot",
+    file: "src/client.ts",
+    find: "                // MUTATION ANCHOR: logout keeps a login written during its snapshot.\n                if (now !== active.sessionVersion) foreign = true;",
+    replace:
+      "                // MUTATION ANCHOR: logout keeps a login written during its snapshot.",
+    test: "tests/ownership-round-three.test.ts",
+    only: "preserves a replacement written during an asynchronous logout snapshot",
+  },
+  {
+    name: "unrecoverable logout reported as complete",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: an unrecoverable credential is not a completed logout.\n    if (unrecoverable) {",
+    replace:
+      "    // MUTATION ANCHOR: an unrecoverable credential is not a completed logout.\n    if (false) {",
+    test: "tests/ownership-round-three.test.ts",
+    only: "a retry after a failed read does not remove a later login",
+  },
+  {
+    name: "a stuck logout ignores a peer logout of its session",
+    file: "src/client.ts",
+    find: '      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.\n      if (this.pendingLogout && this.pendingLogout.owned.includes(message.sessionVersion ?? "")) {',
+    replace:
+      "      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.\n      if (false) {",
+    test: "tests/session-ownership.test.ts",
+    only: "a logout that could not read completes once a peer logged out the same session",
+  },
 ];
 
 let failures = 0;

@@ -300,3 +300,92 @@ describe("refresh results belong to the login they started from", () => {
     expect(sent).toEqual([API]);
   });
 });
+
+describe("logout recovery across tabs", () => {
+  function withEvents(storage: TokenStorage, reply: (url: string, init: RequestInit) => Response) {
+    const events: string[] = [];
+    const revoked: string[] = [];
+    const c = new PyOidcAuthClient({
+      authBaseUrl: BASE,
+      redirectUri: "https://app.test/cb",
+      now: () => NOW,
+      crossTab: true,
+      storage,
+      navigate: () => undefined,
+      onEvent: (e) => events.push(e.type),
+      security: { warnOnBrowserReadableRefresh: false },
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const view = fetchView(input, init);
+        if (view.url === `${BASE}/revoke`) {
+          revoked.push(new URLSearchParams(String(view.init.body)).get("token") ?? "");
+          events.push("revoke-request");
+        }
+        return reply(view.url, view.init);
+      }) as typeof fetch,
+    });
+    clients.push(c);
+    return { c, events, revoked };
+  }
+
+  it("a peer revokes a queued callback credential before it reports logout", async () => {
+    const first = grant("first", 3600);
+    const second = grant("second", 7200);
+    const store = sharedStore(first);
+    const reply = (url: string) =>
+      url.startsWith(`${BASE}/callback`)
+        ? jsonRes(tokenResponse(second.accessToken, NOW + 7200))
+        : jsonRes({});
+    const a = withEvents(store.adapter(), reply);
+    const b = withEvents(store.adapter(), reply);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let queued = false;
+    const original = (globalThis as { navigator?: unknown }).navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        locks: {
+          async request(_n: string, run: () => Promise<unknown>) {
+            if (!queued) {
+              queued = true;
+              await held;
+            }
+            return run();
+          },
+        },
+      },
+    });
+    try {
+      b.c.beginLogin();
+      const callback = b.c.handleCallback("https://app.test/cb?code=c&state=s").catch(() => null);
+      await settle();
+      await a.c.logout({ localOnly: true });
+      await settle();
+      const logoutAt = b.events.indexOf("logout");
+      expect(logoutAt).toBeGreaterThan(-1);
+      expect(b.events.slice(0, logoutAt)).toContain("revoke-request");
+      release();
+      await callback;
+      await settle();
+      expect([...a.revoked, ...b.revoked].filter((v) => v === second.accessToken)).toHaveLength(1);
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: original });
+    }
+  });
+
+  it("a logout that could not read completes once a peer logged out the same session", async () => {
+    const first = grant("first", 3600);
+    const store = sharedStore(first);
+    const a = withEvents(store.adapter(), () => jsonRes({}));
+    const b = withEvents(store.adapter(), () => jsonRes({}));
+    await Promise.all([a.c.getToken(), b.c.getToken()]);
+    store.scriptLoads(() => {
+      throw new Error("io");
+    });
+    await expect(a.c.logout({ localOnly: true })).rejects.toThrow();
+    await b.c.logout({ localOnly: true });
+    await settle();
+    await a.c.logout({ localOnly: true });
+    expect(b.revoked).toContain(first.accessToken);
+  });
+});
