@@ -40,7 +40,7 @@ const UNRELIABLE_FOR_DEVELOPMENT = Object.freeze({
 export const DOCKER_STRICT_COMMAND =
   "docker run --rm -it --init --ipc=host \\\n" +
   '    -v "$PWD":/w -v /w/node_modules -v /w/dist -w /w \\\n' +
-  "    mcr.microsoft.com/playwright:v1.62.1-noble \\\n" +
+  "    mcr.microsoft.com/playwright:v1.66.1-noble \\\n" +
   "    bash -lc 'npm ci && npm run build && npm run test:browser:strict'";
 
 export const MACOS_WEBKIT_NOTE =
