@@ -113,41 +113,13 @@ jobs:
         if: steps.changesets.outputs.has-changesets == 'false'
         run: npm run release
 
-      # The tag is checked against what npm says was published, so a run that
+      # Checked against the commit npm records as published, so a run that
       # published but failed to push the tag can be finished by a rerun.
       - name: Push release tag
         if: steps.changesets.outputs.has-changesets == 'false'
         env:
           GH_TOKEN: ${{ steps.tok.outputs.token }}
         run: |
-          name=$(node -p 'require("./package.json").name')
-          version=$(node -p 'require("./package.json").version')
-          tag="v$version"
-          if [ -z "$(npm view "$name@$version" version 2>/dev/null)" ]; then
-            echo "$name@$version is not on npm; nothing to tag."
-            exit 0
-          fi
-          published=$(npm view "$name@$version" gitHead 2>/dev/null || true)
           git remote set-url origin \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          remote=$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)
-          [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
-          if [ -n "$remote" ]; then
-            if [ -n "$published" ] && [ "$remote" != "$published" ]; then
-              echo "::error::$tag points at $remote, but $name@$version was published from $published."
-              exit 1
-            fi
-            echo "$tag is already tagged."
-            exit 0
-          fi
-          if [ -z "$published" ] || ! git cat-file -e "$published^{commit}" 2>/dev/null; then
-            echo "::error::$tag is missing and the published commit of $name@$version cannot be confirmed."
-            echo "Tag it by hand once you know the commit: git tag $tag <commit> && git push origin $tag"
-            exit 1
-          fi
-          git tag "$tag" "$published" 2>/dev/null || true
-          if [ "$(git rev-parse "$tag^{commit}")" != "$published" ]; then
-            echo "::error::the local $tag does not point at the published commit $published."
-            exit 1
-          fi
-          git push origin "refs/tags/$tag"
+          node scripts/push-release-tag.mjs

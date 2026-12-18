@@ -225,6 +225,14 @@ describe("the workflow actually uses the gate", () => {
     expect(String(release?.if ?? "")).not.toMatch(/github\.event_name == 'workflow_dispatch' \|\|/);
   });
 
+  it("pushes the verified release tag after publishing", () => {
+    const tagStep = steps.findIndex((s) =>
+      /(^|\s)node scripts\/push-release-tag\.mjs\s*$/m.test(commands(s)),
+    );
+    expect(tagStep).toBeGreaterThan(steps.findIndex(publishes));
+    expect(steps[tagStep]!["continue-on-error"]).toBeUndefined();
+  });
+
   it("publishes from no other job", () => {
     for (const [name, job] of Object.entries(jobs)) {
       if (name === "release") continue;
