@@ -72,12 +72,26 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          base="origin/${BASE_REF}"
-          bumped=$(git diff "$base"...HEAD -- package.json \
-                   | grep -E '^\+  "version":' || true)
-          [ -n "$bumped" ] || { echo "No package version changed."; exit 0; }
+          base=$(git merge-base "origin/${BASE_REF}" HEAD) || {
+            echo "::error::No common history with ${BASE_REF}; rebase this branch onto it."
+            exit 1
+          }
+          head_version=$(jq -r '.version // empty' package.json)
 
-          added=$(git diff --name-only --diff-filter=A "$base"...HEAD -- '.changeset/*.md' \
+          # No manifest at the merge base: this PR brings the package in (the
+          # initial import), so there is no earlier version to compare with.
+          if ! git cat-file -e "$base:package.json" 2>/dev/null; then
+            echo "No package.json on ${BASE_REF} yet: initial import of ${head_version}."
+            exit 0
+          fi
+          base_version=$(git show "$base:package.json" | jq -r '.version // empty')
+
+          if [ "$base_version" = "$head_version" ]; then
+            echo "No package version changed (${head_version})."; exit 0
+          fi
+          echo "Version changes from ${base_version} to ${head_version}."
+
+          added=$(git diff --name-only --diff-filter=A "$base" HEAD -- '.changeset/*.md' \
                   | grep -v 'README.md' || true)
           if [ -n "$added" ]; then
             echo "Version change accompanied by a changeset:"; echo "$added"; exit 0
