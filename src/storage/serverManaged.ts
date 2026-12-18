@@ -370,6 +370,17 @@ export class ServerManagedStorage implements TokenStorage {
       this.cache = token;
       return token;
     };
+    // A late transient failure: a newer pull of this cache generation already
+    // answered, so its token is the result. Clears, refusals (401/403) and
+    // contract errors are left as they are.
+    const failed = (status: number): PullResult => {
+      const transient = status === 0 || status === 429 || status >= 500;
+      // MUTATION ANCHOR: a late transient failure keeps the newer result.
+      if (transient && this.epoch === startedAt && seq < this.committedSeq && this.cache) {
+        return { token: this.cache };
+      }
+      return { token: null, status };
+    };
     try {
       if (opts.tokenProvider) {
         const provided = (await opts.tokenProvider()) ?? null;
@@ -401,7 +412,7 @@ export class ServerManagedStorage implements TokenStorage {
           headers: { Accept: "application/json", ...csrf },
           signal: controller.signal,
         });
-        if (!res.ok) return { token: null, status: res.status };
+        if (!res.ok) return failed(res.status);
         const json: unknown = await res.json();
         return { token: store(this.enforceContract(normalizeTokenResponse(json))) };
       } finally {
@@ -413,7 +424,7 @@ export class ServerManagedStorage implements TokenStorage {
       if (e instanceof StorageContractError || e instanceof CsrfUnavailableError) {
         throw e;
       }
-      return { token: null, status: 0 };
+      return failed(0);
     }
   }
 

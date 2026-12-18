@@ -1093,15 +1093,6 @@ const MUTATIONS = [
     only: "a peer's clear does not remove a login another tab is storing",
   },
   {
-    name: "terminal logout reports before the first clear settles",
-    file: "src/client.ts",
-    find: "      // MUTATION ANCHOR: the terminal message waits for the first clear.\n      void (tracked?.done ?? Promise.resolve())",
-    replace:
-      "      // MUTATION ANCHOR: the terminal message waits for the first clear.\n      void Promise.resolve()",
-    test: "tests/round-four.test.ts",
-    only: "waits for the other tab's own revocation before signaling completion (503)",
-  },
-  {
     name: "an empty snapshot makes a retry unrecoverable",
     file: "src/client.ts",
     find: "    // MUTATION ANCHOR: only an unresolved failed read is unrecoverable.\n    const unrecoverable = earlierReadFailed && !capturedNow && !peerConfirmed && !snapshotFailed;",
@@ -1141,6 +1132,30 @@ const MUTATIONS = [
     replace: '      if (json?.error?.code === "E404") return { absent: true };',
     test: "tests/verification-round-four.test.ts",
     only: "allows registry metadata to catch up",
+  },
+  {
+    name: "peer completion ignores other peer work",
+    file: "src/client.ts",
+    find: "        // MUTATION ANCHOR: peer completion waits for all peer work.\n        .then(() => this.settlePeerWork())",
+    replace: "        // MUTATION ANCHOR: peer completion waits for all peer work.",
+    test: "tests/round-five.test.ts",
+    only: "withholds completion until revocation succeeds (second logout in initiating tab)",
+  },
+  {
+    name: "local logout ignores peer work",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: local logout waits for peer work.\n    await this.settlePeerWork();",
+    replace: "    // MUTATION ANCHOR: local logout waits for peer work.",
+    test: "tests/round-five.test.ts",
+    only: "withholds completion until revocation succeeds (second logout in receiving tab)",
+  },
+  {
+    name: "late transient failure drops the newer result",
+    file: "src/storage/serverManaged.ts",
+    find: "      if (transient && this.epoch === startedAt && seq < this.committedSeq && this.cache) {",
+    replace: "      if (false) {",
+    test: "tests/round-five.test.ts",
+    only: "uses the committed result when the earlier pull finishes with 503",
   },
 ];
 

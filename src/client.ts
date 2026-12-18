@@ -266,8 +266,6 @@ interface PeerOperation {
   epoch: number;
   /** True once its local clear has resolved one way or the other. */
   settled: boolean;
-  /** Its clear and revocations; the terminal message waits for this. */
-  done?: Promise<void>;
 }
 
 /**
@@ -1743,6 +1741,9 @@ export class PyOidcAuthClient {
    */
   private sessionEstablishedAt = 0;
 
+  /** Peer-triggered clears and revocations still in flight in this tab. */
+  private readonly peerWork = new Set<Promise<void>>();
+
   /** The operation of a logout that has not completed yet. */
   private pendingLogout: {
     operationId: string;
@@ -2275,6 +2276,11 @@ export class PyOidcAuthClient {
           "will stay non-OK).",
       );
     }
+
+    // Peer-triggered revocations in flight decide this logout too: their
+    // failures are retained, then retried below.
+    // MUTATION ANCHOR: local logout waits for peer work.
+    await this.settlePeerWork();
 
     // A login started before this logout must not complete after it.
     // MUTATION ANCHOR: logout ends the pending login.
@@ -3601,13 +3607,29 @@ export class PyOidcAuthClient {
           `${this.channelName}:peer`,
         )
       : step();
-    return cleared.then(async (own) => {
+    const work = cleared.then(async (own) => {
       if (!own.length) return;
       await this.revokeWithOutcomes(own).catch(() => {
         for (const t of own) this.credentials.retain(t);
       });
       this.syncPendingRevocationBlock();
     });
+    const tracked = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.peerWork.add(tracked);
+    void tracked.then(() => this.peerWork.delete(tracked));
+    return work;
+  }
+
+  /**
+   * Wait for every peer-triggered clear and revocation in this tab. Every way
+   * of reporting a completed logout goes through this first, so a failure
+   * still in flight cannot be reported as success.
+   */
+  private async settlePeerWork(): Promise<void> {
+    while (this.peerWork.size > 0) await Promise.all([...this.peerWork]);
   }
 
   private async clearForPeerLifecycle(
@@ -3704,7 +3726,7 @@ export class PyOidcAuthClient {
       // Routed through the SAME queue as persistence and logout clearing, so a
       // peer clear cannot interleave with a save that is already in flight.
       const issuedBefore = message.reason === "user-logout" ? message.startedAt : undefined;
-      op.done = this.peerClear(mirror, message.sessionVersion, issuedBefore)
+      void this.peerClear(mirror, message.sessionVersion, issuedBefore)
         .then(() => {
           this.gate.endPendingOp();
           op.settled = true;
@@ -3756,15 +3778,13 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: the terminal message is a real invalidation.
       // For a tab that MISSED `session-cleared` this is the only chance to
       // drop the credential, so reaching here must actually clear storage.
-      // MUTATION ANCHOR: the terminal message waits for the first clear.
-      void (tracked?.done ?? Promise.resolve())
-        .then(() =>
-          this.clearForTerminalLifecycle(
-            mirror,
-            message.sessionVersion,
-            message.reason === "user-logout" ? message.startedAt : undefined,
-          ),
-        )
+      void this.clearForTerminalLifecycle(
+        mirror,
+        message.sessionVersion,
+        message.reason === "user-logout" ? message.startedAt : undefined,
+      )
+        // MUTATION ANCHOR: peer completion waits for all peer work.
+        .then(() => this.settlePeerWork())
         .then(() => {
           this.gate.endPendingOp();
           if (epoch !== this.peerEpoch) {
