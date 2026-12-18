@@ -528,7 +528,7 @@ Playwright on macOS.
 npm run build                # the browser suites import ./dist
 npm run browsers:install     # per the table above; only ever ADDS to the
                              #   shared ~/.cache/ms-playwright
-npm run test:browser         # redirect, callback, document-base (relaxed)
+npm run test:browser         # redirect, callback, document-base, request-body (relaxed)
 npm run check:bytes          # no NUL/control bytes in shipped or reviewed files
 npm run check:mutations      # removing a control must fail its test
 npm run test:browser:strict  # release gate: all three engines, no skips

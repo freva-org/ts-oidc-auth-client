@@ -45,8 +45,8 @@ const MUTATIONS = [
     // validation.
     name: "destination re-anchoring removed",
     file: "src/client.ts",
-    find: "    const request = new Request(dest.href, base);",
-    replace: "    const request = new Request(input as RequestInfo, base);",
+    find: "      request = new Request(dest.href, init);",
+    replace: "      request = new Request(input as RequestInfo, init);",
     test: "tests/destination-binding-and-telemetry.test.ts",
   },
   {

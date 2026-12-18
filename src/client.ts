@@ -1831,7 +1831,7 @@ export class PyOidcAuthClient {
       if (options.requireAuth ?? true) throw new NotAuthenticatedError();
       return bound.request;
     }
-    return new Request(bound.request, this.authOverlay(bound.request, token));
+    return this.credentialedRequest(bound.request, token);
   }
 
   /**
@@ -1878,14 +1878,21 @@ export class PyOidcAuthClient {
     }
 
     const first = replay() ?? bound.request;
-    let res = await this.fetchImpl(new Request(first, this.authOverlay(first, token)));
+    let res = await this.fetchImpl(this.credentialedRequest(first, token));
     // The response to a credentialed request is itself protected data. If the
     // session ended while it was in flight, returning it completes an operation
     // the user cancelled - and, on a 401, starts the retry machinery below in a
     // session this operation never belonged to.
     // MUTATION ANCHOR: fetch response validation.
     this.assertLease(lease);
-    if (res.status === 401 && (options.retryOn401 ?? true) && refreshMode !== "never") {
+    // A 401 for the caller's own Authorization header is not ours to retry.
+    const callerOwnsAuthorization = bound.request.headers.has("Authorization");
+    if (
+      res.status === 401 &&
+      !callerOwnsAuthorization &&
+      (options.retryOn401 ?? true) &&
+      refreshMode !== "never"
+    ) {
       const www = res.headers.get("WWW-Authenticate") ?? "";
       const eligible =
         isExpiring(token.expiresAt, this.now(), this.buffer) ||
@@ -1912,7 +1919,7 @@ export class PyOidcAuthClient {
           return res;
         }
         this.assertLease(lease); // before re-sending the credential
-        res = await this.fetchImpl(new Request(retryBody, this.authOverlay(retryBody, token)));
+        res = await this.fetchImpl(this.credentialedRequest(retryBody, token));
         this.assertLease(lease); // after the retry response
       }
     }
@@ -2982,12 +2989,21 @@ export class PyOidcAuthClient {
     what = "the Authorization header",
   ): { request: Request; dest: Destination; replayable: boolean } {
     const dest = this.bindDestination(input, what);
-    // `new Request(input, init)` applies Fetch's own merge rules: init wins,
-    // everything else (method, headers, body, signal, credentials, cache,
-    // mode, integrity, referrer, ...) is inherited from a Request input.
-    const base = new Request(input as RequestInfo, init);
-    // Re-anchor to the validated absolute URL without losing anything else.
-    const request = new Request(dest.href, base);
+    // Never `new Request(href, request)`: that reads the body as a stream and
+    // turns ordinary bodies into streaming uploads.
+    let request: Request;
+    if (typeof input === "object" && input instanceof Request) {
+      request = new Request(input, init);
+      if (request.url !== dest.href) {
+        throw new AuthError(
+          `The request URL changed while it was being bound (${JSON.stringify(dest.href)} ` +
+            `became ${JSON.stringify(request.url)}); refusing to attach ${what}.`,
+        );
+      }
+    } else {
+      request = new Request(dest.href, init);
+    }
+    this.assertRequestModeAllowed(request, what);
     // A stream body can be sent once. Anything else can be replayed for the
     // single 401 retry.
     const hadStreamBody =
@@ -3123,14 +3139,18 @@ export class PyOidcAuthClient {
     const headers = new Headers(request.headers);
     // The configured CSRF value is authoritative: a colliding caller header
     // must not be able to suppress or replace it.
-    for (const [k, v] of Object.entries(await this.serverManagedCsrfHeaders())) {
+    const csrf = await this.serverManagedCsrfHeaders();
+    for (const [k, v] of Object.entries(csrf)) {
       headers.set(k, v);
     }
-    return new Request(request, {
-      headers,
-      credentials: "include",
-      redirect: this.credentialedRedirectMode(request.redirect),
-    });
+    return this.assertHeadersAttached(
+      new Request(request, {
+        headers,
+        credentials: "include",
+        redirect: this.credentialedRedirectMode(request.redirect),
+      }),
+      csrf,
+    );
   }
 
   /**
@@ -3468,12 +3488,40 @@ export class PyOidcAuthClient {
    * the caller set. `new Request(base, { headers })` REPLACES the header list,
    * so the merge has to start from the request's own headers.
    */
-  private authOverlay(request: Request, token: StoredToken): RequestInit {
+  private credentialedRequest(request: Request, token: StoredToken): Request {
     const headers = new Headers(request.headers);
+    const expected: Record<string, string> = {};
     if (!headers.has("Authorization")) {
-      headers.set("Authorization", `${token.tokenType} ${token.accessToken}`);
+      expected.Authorization = `${token.tokenType} ${token.accessToken}`;
+      headers.set("Authorization", expected.Authorization);
     }
-    return { headers, redirect: this.credentialedRedirectMode(request.redirect) };
+    return this.assertHeadersAttached(
+      new Request(request, { headers, redirect: this.credentialedRedirectMode(request.redirect) }),
+      expected,
+    );
+  }
+
+  /** `no-cors` drops Authorization and CSRF headers but still sends cookies. */
+  private assertRequestModeAllowed(request: Request, what: string): void {
+    if (request.mode === "no-cors") {
+      throw new AuthError(
+        `Refusing request mode "no-cors" for a request carrying ${what}: the browser ` +
+          "strips Authorization and CSRF headers in that mode while still sending " +
+          'cookies. Use mode "cors" (the default) or "same-origin".',
+      );
+    }
+  }
+
+  private assertHeadersAttached(request: Request, expected: Record<string, string>): Request {
+    for (const [name, value] of Object.entries(expected)) {
+      if (request.headers.get(name) !== value) {
+        throw new AuthError(
+          `The ${name} header did not survive building the request (mode ` +
+            `${JSON.stringify(request.mode)}); refusing to send it without it.`,
+        );
+      }
+    }
+    return request;
   }
 
   /**

@@ -79,6 +79,10 @@ sends nothing there.
 code is scrubbed from the address bar while a configured static parameter
 survives.
 
+`request-body.mjs` proves that `auth.fetch` delivers JSON, `Request` and
+`FormData` bodies unchanged, on the first send and on the 401 retry, for Bearer
+and BFF, and that `mode: "no-cors"` is refused before anything is sent.
+
 ## Sandboxes with a pre-installed browser
 
 Some CI sandboxes ship a Playwright browser at a fixed path and block the
