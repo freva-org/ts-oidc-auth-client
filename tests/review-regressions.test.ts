@@ -402,7 +402,7 @@ describe("callback cleanup", () => {
     seedLogin(client);
     const spy = vi.spyOn(history, "replaceState");
     await client.handleCallback();
-    expect(spy.mock.calls.at(-1)?.[2]).toBe(`${origin}/app/cb#/plots/42`);
+    expect(spy.mock.calls[spy.mock.calls.length - 1]?.[2]).toBe(`${origin}/app/cb#/plots/42`);
     spy.mockRestore();
   });
 });

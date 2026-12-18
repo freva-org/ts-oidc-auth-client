@@ -612,8 +612,8 @@ const MUTATIONS = [
   {
     name: "topology 2/2: peer lifecycle does not invalidate the managed cache",
     file: "src/client.ts",
-    find: '    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    await this.storage.clear("logout");',
-    replace: '    await this.storage.clear("logout");',
+    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    // A per-tab credential",
+    replace: "    // A per-tab credential",
     test: "tests/lifecycle-topology.test.ts",
     only: "a server-managed storage whose clear() spares its cache is still invalidated",
   },
@@ -636,9 +636,9 @@ const MUTATIONS = [
   {
     name: "establishment 2/6: the terminal message skips invalidation",
     file: "src/client.ts",
-    find: "  private clearForTerminalLifecycle(): Promise<void> {\n    return this.clearForPeerLifecycle();",
+    find: "  private clearForTerminalLifecycle(mirror: StoredToken | null): Promise<void> {\n    return this.clearForPeerLifecycle(mirror);",
     replace:
-      "  private clearForTerminalLifecycle(): Promise<void> {\n    return Promise.resolve();",
+      "  private clearForTerminalLifecycle(_mirror: StoredToken | null): Promise<void> {\n    return Promise.resolve();",
     test: "tests/session-establishment-and-declaration.test.ts",
     only: "a preloaded per-tab credential is not a newer session",
   },

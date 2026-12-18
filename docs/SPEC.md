@@ -162,7 +162,10 @@ false` is honored on the re-loaded token as well (best-effort under CookieStorag
    `refreshTimeoutMs`).
 5. Classification (only the first kind clears storage):
    `401 -> terminal_invalid_session` (clear, emit `session-expired`, broadcast `logout` iff
-   storage is persistent/shared - memory-mode tabs own independent sessions);
+   the storage declares `lifecycleIdentity: "shared-credential"` - per-tab credentials are
+   independent, so one tab's rejection says nothing about another's). Before clearing, a
+   different stored token is adopted as a peer's rotation only from shared-credential
+   storage, when it expires later and carries the same `sub`;
    `429/5xx -> transient_server`; network/abort -> `transient_network`;
    `400 -> cors_or_config`; else `unknown`. Never retry a terminal failure - the old `jti` is
    gone forever.
