@@ -1,5 +1,15 @@
 # @freva-org/ts-oidc-auth-client
 
+## 2608.1.0
+
+### Minor Changes
+
+- 91cedde: Rename `PyOidcAuthClient` to `OidcAuthClient`. `PyOidcAuthClient` stays exported as a deprecated alias of the same class, so existing code keeps working. Console warnings are now prefixed `[ts-oidc-auth-client]` instead of `[py-oidc-auth]`.
+
+### Patch Changes
+
+- 776bf69: The package no longer ships `docs/SPEC.md`; the README is shorter and covers usage only.
+
 ## 2608.0.3
 
 ### Patch Changes

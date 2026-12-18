@@ -1,6 +1,6 @@
 {
   "name": "@freva-org/ts-oidc-auth-client",
-  "version": "2608.0.3",
+  "version": "2608.1.0",
   "description": "Standalone TypeScript browser client for py-oidc-auth servers (freva-rest): broker token lifecycle with pluggable storage.",
   "type": "module",
   "repository": {
