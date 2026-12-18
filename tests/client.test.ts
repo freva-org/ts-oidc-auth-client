@@ -1148,8 +1148,7 @@ describe("cross-tab", () => {
     await flush();
 
     const peerEvent = b.events.find((e) => e.type === "token-refreshed") as
-      | { source: string; token: Record<string, unknown> }
-      | undefined;
+      { source: string; token: Record<string, unknown> } | undefined;
     expect(peerEvent?.source).toBe("tab");
     // Redacted: the peer learns the session rotated, not what the token is.
     expect(peerEvent?.token.sessionVersion).toBe(box.token!.sessionVersion);
@@ -1342,8 +1341,7 @@ describe("a rotated credential is never dropped silently", () => {
     expect(client.isStorageDegraded()).toBe(true);
 
     const failure = events.find((e) => e.type === "storage-write-failed") as
-      | { reasonCode: string; degradedToMemory: boolean; token: Record<string, unknown> }
-      | undefined;
+      { reasonCode: string; degradedToMemory: boolean; token: Record<string, unknown> } | undefined;
     expect(failure).toBeDefined();
     expect(failure!.reasonCode).toBe("storage-threw");
     // The storage's own message must NOT be copied through.
