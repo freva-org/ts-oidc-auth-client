@@ -11,6 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { decide, fetchRuns, REQUIRED_WORKFLOW } from "../scripts/require-ci-success.mjs";
 
 // happy-dom rewrites `import.meta.url` to a non-file URL, so resolve from the
@@ -165,28 +166,70 @@ describe("fetchRuns asks the right question", () => {
 });
 
 describe("the workflow actually uses the gate", () => {
-  const PUBLISH = join(ROOT, ".github/workflows/publish.yml");
-  const workflow = existsSync(PUBLISH) ? readFileSync(PUBLISH, "utf8") : null;
+  // Parsed, not searched: the gate's file name also appears in comments, so a text search still
+  // passes after the step itself is deleted. Only executable steps count here.
+  type Step = {
+    name?: string;
+    uses?: string;
+    run?: string;
+    if?: unknown;
+    "continue-on-error"?: unknown;
+  };
+  type Job = { if?: unknown; steps?: Step[] };
 
-  it("runs the gate before anything that could publish", () => {
-    expect(workflow).toBeTruthy();
-    const gate = workflow!.indexOf("require-ci-success.mjs");
-    const publish = workflow!.indexOf("npm run release");
-    const version = workflow!.indexOf("changeset version");
+  const PUBLISH = join(ROOT, ".github/workflows/publish.yml");
+  const workflow = existsSync(PUBLISH)
+    ? (parse(readFileSync(PUBLISH, "utf8")) as { jobs?: Record<string, Job> })
+    : null;
+  const jobs = workflow?.jobs ?? {};
+  const release = jobs.release;
+  const steps = release?.steps ?? [];
+
+  // The shell a step actually runs, without its comment lines.
+  const commands = (step: Step) =>
+    (typeof step.run === "string" ? step.run : "")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+  const isGate = (step: Step) =>
+    /(^|\s)node scripts\/require-ci-success\.mjs\s*$/m.test(commands(step));
+  const publishes = (step: Step) =>
+    /\bnpm run release\b|\bnpm publish\b|\bchangeset publish\b/.test(commands(step));
+  const versions = (step: Step) =>
+    (step.uses ?? "").startsWith("changesets/action@") ||
+    /\bchangeset version\b/.test(commands(step));
+
+  it("has exactly one gate step, in the release job", () => {
+    expect(release).toBeTruthy();
+    expect(steps.filter(isGate)).toHaveLength(1);
+  });
+
+  it("runs the gate before anything that could version or publish", () => {
+    const gate = steps.findIndex(isGate);
+    const after = steps
+      .map((step, i) => ({ step, i }))
+      .filter(({ step }) => publishes(step) || versions(step));
     expect(gate).toBeGreaterThan(-1);
-    expect(gate).toBeLessThan(version);
-    expect(gate).toBeLessThan(publish);
+    expect(after.some(({ step }) => publishes(step))).toBe(true);
+    expect(after.some(({ step }) => versions(step))).toBe(true);
+    for (const { i } of after) expect(gate).toBeLessThan(i);
   });
 
   it("does not let any event skip it", () => {
-    // The bypass was an `||` in a job-level `if`. There must be no condition on the gate step
-    // that names an event at all.
-    const step = workflow!.slice(
-      workflow!.lastIndexOf("- name:", workflow!.indexOf("require-ci-success.mjs")),
-      workflow!.indexOf("require-ci-success.mjs"),
-    );
-    expect(step).not.toMatch(/if:/);
-    expect(workflow).not.toMatch(/github\.event_name == 'workflow_dispatch' \|\|/);
+    // The bypass was an `||` in a job-level `if`. The gate step itself must be unconditional,
+    // and a failure must stop the job.
+    const gate = steps.find(isGate);
+    expect(gate).toBeTruthy();
+    expect(gate!.if).toBeUndefined();
+    expect(gate!["continue-on-error"]).toBeUndefined();
+    expect(String(release?.if ?? "")).not.toMatch(/github\.event_name == 'workflow_dispatch' \|\|/);
+  });
+
+  it("publishes from no other job", () => {
+    for (const [name, job] of Object.entries(jobs)) {
+      if (name === "release") continue;
+      expect((job.steps ?? []).filter(publishes), name).toHaveLength(0);
+    }
   });
 });
 
