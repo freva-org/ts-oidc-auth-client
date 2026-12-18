@@ -266,3 +266,26 @@ describe("logout after a failed storage read", () => {
     expect(events.some((e) => e.type === "logout")).toBe(true);
   });
 });
+
+describe("pending logins and return paths", () => {
+  it("a login started before logout cannot complete after it", async () => {
+    const jwt = makeJwt({ sub: "u", jti: "late", exp: NOW + 3600 });
+    const { client, sent } = mk(new MemoryStorage(), (url) =>
+      url.startsWith(`${BASE}/callback`) ? jsonRes(tokenResponse(jwt, NOW + 3600)) : jsonRes({}),
+    );
+    client.beginLogin({ next: "/old/route" });
+    await client.logout({ localOnly: true });
+    await expect(client.handleCallback("https://app.test/cb?code=c&state=s")).rejects.toThrow();
+    expect(sent.filter((s) => s.url.startsWith(`${BASE}/callback`))).toEqual([]);
+    expect(client.consumeReturnPath()).toBeNull();
+  });
+
+  it("a login without next drops an earlier return path", async () => {
+    const jwt = makeJwt({ sub: "u", jti: "j", exp: NOW + 3600 });
+    const { client } = mk(new MemoryStorage(), () => jsonRes(tokenResponse(jwt, NOW + 3600)));
+    client.beginLogin({ next: "/old/route" });
+    client.beginLogin();
+    await client.handleCallback("https://app.test/cb?code=c&state=s");
+    expect(client.consumeReturnPath()).toBeNull();
+  });
+});

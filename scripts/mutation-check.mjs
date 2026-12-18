@@ -787,6 +787,22 @@ const MUTATIONS = [
     test: "tests/review-regressions.test.ts",
     only: "reports an incomplete logout, keeps the credential and revokes it on retry",
   },
+  {
+    name: "logout leaves the pending login",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: logout ends the pending login.\n    this.removeSession(this.txnKey());\n    this.removeSession(this.nextKey());",
+    replace: "    // MUTATION ANCHOR: logout ends the pending login.",
+    test: "tests/review-regressions.test.ts",
+    only: "a login started before logout cannot complete after it",
+  },
+  {
+    name: "stale return path kept on login",
+    file: "src/client.ts",
+    find: "      // MUTATION ANCHOR: stale return path cleared on login.\n      this.removeSession(this.nextKey());",
+    replace: "      // MUTATION ANCHOR: stale return path cleared on login.",
+    test: "tests/review-regressions.test.ts",
+    only: "a login without next drops an earlier return path",
+  },
 ];
 
 let failures = 0;

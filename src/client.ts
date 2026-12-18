@@ -942,6 +942,9 @@ export class PyOidcAuthClient {
         );
       }
       this.writeSession(this.nextKey(), canonical);
+    } else {
+      // MUTATION ANCHOR: stale return path cleared on login.
+      this.removeSession(this.nextKey());
     }
     // Record that a login started in THIS tab. handleCallback() will not
     // accept a code+state pair without it, which is what stops an attacker
@@ -2116,6 +2119,11 @@ export class PyOidcAuthClient {
           "will stay non-OK).",
       );
     }
+
+    // A login started before this logout must not complete after it.
+    // MUTATION ANCHOR: logout ends the pending login.
+    this.removeSession(this.txnKey());
+    this.removeSession(this.nextKey());
 
     // LOCAL FIRST. The credential is dropped and peers are told before any
     // network wait: a hanging backend must never leave this tab holding a
