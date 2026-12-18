@@ -358,7 +358,9 @@ describe("controls exercised directly", () => {
     const gates: Array<() => void> = [];
     const storage: TokenStorage = {
       kind: "custom",
-      lifecycleIdentity: "shared-credential",
+      // per-tab: shared storage also takes the cross-tab lock, which would
+      // hide the storage mutex this test is about.
+      lifecycleIdentity: "per-tab",
       persistent: true,
       load: () => stored(makeJwt({ jti: "ser", exp: NOW + 30 }), NOW + 30),
       save: async (t) => {

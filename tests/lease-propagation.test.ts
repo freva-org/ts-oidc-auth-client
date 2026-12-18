@@ -117,8 +117,8 @@ describe("refresh keeps its originating lease across every boundary", () => {
   });
 
   it("a refresh receiving 401 after logout+login does not return the new token", async () => {
-    const oldJwt = makeJwt({ jti: "r2-old", exp: NOW + 30 });
-    const newJwt = makeJwt({ jti: "r2-new", exp: NOW + 7200 });
+    const oldJwt = makeJwt({ sub: "u", jti: "r2-old", exp: NOW + 30 });
+    const newJwt = makeJwt({ sub: "u", jti: "r2-new", exp: NOW + 7200 });
     let cur: StoredToken | null = stored(oldJwt, NOW + 30);
     const g = gate();
     const storage: TokenStorage = {
@@ -604,8 +604,8 @@ describe("call-site controls", () => {
   });
 
   it("a peer-rotation early return does not hand back a token read after logout", async () => {
-    const oldJwt = makeJwt({ jti: "m3-old", exp: NOW + 30 });
-    const newJwt = makeJwt({ jti: "m3-new", exp: NOW + 7200 });
+    const oldJwt = makeJwt({ sub: "u", jti: "m3-old", exp: NOW + 30 });
+    const newJwt = makeJwt({ sub: "u", jti: "m3-new", exp: NOW + 7200 });
     let cur: StoredToken | null = stored(oldJwt, NOW + 30);
     const g = gate();
     let loads = 0;

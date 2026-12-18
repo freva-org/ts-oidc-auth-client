@@ -222,7 +222,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     edits: [
       {
-        find: "          token = await this.forcedRefresh(lease);",
+        find: "          token = await this.forcedRefresh(lease, token);",
         replace: "          token = await this.refresh({ force: true });",
       },
       {
@@ -612,8 +612,8 @@ const MUTATIONS = [
   {
     name: "topology 2/2: peer lifecycle does not invalidate the managed cache",
     file: "src/client.ts",
-    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    // A per-tab credential",
-    replace: "    // A per-tab credential",
+    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    if (ending !== undefined && this.sharesCredential()) {",
+    replace: "    if (ending !== undefined && this.sharesCredential()) {",
     test: "tests/lifecycle-topology.test.ts",
     only: "a server-managed storage whose clear() spares its cache is still invalidated",
   },
@@ -636,9 +636,9 @@ const MUTATIONS = [
   {
     name: "establishment 2/6: the terminal message skips invalidation",
     file: "src/client.ts",
-    find: "  private clearForTerminalLifecycle(mirror: StoredToken | null): Promise<void> {\n    return this.clearForPeerLifecycle(mirror);",
+    find: "  private clearForTerminalLifecycle(mirror: StoredToken | null, ending?: string): Promise<void> {\n    return this.clearForPeerLifecycle(mirror, ending);",
     replace:
-      "  private clearForTerminalLifecycle(_mirror: StoredToken | null): Promise<void> {\n    return Promise.resolve();",
+      "  private clearForTerminalLifecycle(_mirror: StoredToken | null, _ending?: string): Promise<void> {\n    return Promise.resolve();",
     test: "tests/session-establishment-and-declaration.test.ts",
     only: "a preloaded per-tab credential is not a newer session",
   },
@@ -814,7 +814,7 @@ const MUTATIONS = [
   {
     name: "token pull sent after a clear",
     file: "src/storage/serverManaged.ts",
-    find: "      // MUTATION ANCHOR: no token pull after a clear.\n      if (this.epoch !== startedAt) return null;",
+    find: "      // MUTATION ANCHOR: no token pull after a clear.\n      if (this.epoch !== startedAt) return { token: null };",
     replace: "      // MUTATION ANCHOR: no token pull after a clear.",
     test: "tests/review-regressions.test.ts",
     only: "sends no token request once a clear happened during the CSRF lookup",
@@ -885,7 +885,7 @@ const MUTATIONS = [
   {
     name: "refresh result saved over another login",
     file: "src/client.ts",
-    find: '          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if ((raw ? canonicalizeStoredToken(raw, "storage").sessionVersion : null) !== expectStored) {',
+    find: '          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (\n            (raw ? canonicalizeStoredToken(raw, "storage").sessionVersion : null) !== expectStored\n          ) {',
     replace:
       "          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (false) {",
     test: "tests/round-two.test.ts",

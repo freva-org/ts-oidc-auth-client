@@ -165,12 +165,26 @@ false` is honored on the re-loaded token as well (best-effort under CookieStorag
    the storage declares `lifecycleIdentity: "shared-credential"` - per-tab credentials are
    independent, so one tab's rejection says nothing about another's). Before clearing, a
    different stored token is adopted as a peer's rotation only from shared-credential
-   storage, when it expires later and carries the same `sub`;
+   storage, when it expires later and belongs to the same login (below); a different login
+   in shared storage is left alone and the refresh fails;
    `429/5xx -> transient_server`; network/abort -> `transient_network`;
    `400 -> cors_or_config`; else `unknown`. Never retry a terminal failure - the old `jti` is
    gone forever.
-6. Success: normalize, `storage.save`, broadcast `token-updated` (sessionVersion + exp,
-   **never the token**), emit `token-refreshed`.
+6. Success: a token that is already expired is refused (and revoked). Otherwise
+   normalize, save only if storage still holds the token that was refreshed (else the new
+   token is revoked and the refresh fails), broadcast `token-updated` (sessionVersion +
+   exp, **never the token**), emit `token-refreshed`.
+
+**Session ownership across tabs.** Every refresh and 401 retry carries the login it
+started from. Two tokens belong to the same login when they have the same `sid`, or -
+when neither has one, as with broker JWTs - the same `iss` and non-empty `sub`. Tokens
+without readable claims never match. A retry resends only with a token rotated from the
+one it sent or one of the same login; otherwise the original 401 is returned. Writes and
+clears of shared storage compare first: a refresh saves only over its own source, a
+terminal clear only removes the value it read, and a peer's logout only clears the
+session its message names. With `navigator.locks` a callback's save waits for another
+tab's refresh to finish. Without it, the comparison narrows the race but cannot close
+it, because `TokenStorage` has no atomic compare-and-set.
 
 Proactive trigger: `exp − now ≤ refreshBufferSeconds` (default 120) with
 `clockSkewSeconds` (default 30) folded into expiry checks. On _transient_ failure with a

@@ -449,12 +449,11 @@ describe("cross-tab lifecycle with independent credentials", () => {
   it("a peer's rejected refresh leaves this tab's own credential alone", async () => {
     const restore = installFakeBroadcastChannel();
     try {
-      const a = mk(
-        perTab(stored(makeJwt({ sub: "u", jti: "a", exp: NOW + 3600 }), NOW + 3600)),
-        () => jsonRes({ detail: "invalid" }, 401),
-        { crossTab: true },
-      );
-      const bJwt = makeJwt({ sub: "u", jti: "b", exp: NOW + 3600 });
+      // Even an identical value in another per-tab store is that tab's own.
+      const bJwt = makeJwt({ sub: "u", jti: "same", exp: NOW + 3600 });
+      const a = mk(perTab(stored(bJwt, NOW + 3600)), () => jsonRes({ detail: "invalid" }, 401), {
+        crossTab: true,
+      });
       const bStorage = perTab(stored(bJwt, NOW + 3600));
       mk(bStorage, () => jsonRes({}), { crossTab: true });
       await expect(a.client.refresh({ force: true })).rejects.toThrow();

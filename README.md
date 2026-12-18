@@ -453,6 +453,14 @@ from the storage's declared shape and drives every cross-tab decision:
 | `per-tab`           | `MemoryStorage`, or a custom storage that **declares** it  | Same rule as `managed-bearer`: each tab's token differs by design.                                                                                                                                                |
 | `ambient`           | `ServerManagedStorage({transport:"bff"})`                  | No browser credential exists. Conservatively fail-closed: every same-channel lifecycle message is honoured.                                                                                                       |
 
+With shared storage, another tab can replace the login while a request is in
+flight. A request and its 401 retry stay with the login that sent it (same `sid`,
+or same issuer and `sub` for broker tokens); if storage now holds a different
+login, the retry is skipped and the original 401 is returned. A late refresh
+never overwrites or clears another login's token. In browsers without
+`navigator.locks` this is a compare-before-write, which narrows the race but
+cannot close it.
+
 **Declaring the topology.** Every `TokenStorage` must carry `lifecycleIdentity`
 whenever cross-tab coordination is enabled; construction fails otherwise. The
 built-in classes declare it for you, so `MemoryStorage`, `CookieStorage` and
