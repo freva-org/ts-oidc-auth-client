@@ -1,5 +1,11 @@
 # @freva-org/ts-oidc-auth-client
 
+## 2608.0.3
+
+### Patch Changes
+
+- 752d678: `auth.fetch` delivers request bodies unchanged in Chromium, Firefox and WebKit (they were lost or rejected), accepts `Request` objects from same-origin iframes, and refuses `mode: "no-cors"`. A 401 retry only resends with a token of the login that sent the request; broker tokens carry no session id, so for them that means the same account. Writes and clears of shared storage compare with the stored value first and, where `navigator.locks` exists, hold one cross-tab lock; without it, the race between tabs is narrowed, not closed. Logout no longer reports success when it could not read or revoke the token, a retried logout does not touch a later login, logins started before a logout are cancelled in this and other tabs, and a tab that receives another tab's logout reports `logout` only after its own revocations have succeeded. Server-managed storage keeps a still-valid token across transient backend failures, gives every caller the newest of overlapping results, and revokes each tab's own bearer on logout; expired refresh results are refused.
+
 ## 2608.0.2
 
 ### Patch Changes
