@@ -109,8 +109,8 @@ const MUTATIONS = [
   {
     name: "identity-checked single-flight cleanup removed",
     file: "src/storage/serverManaged.ts",
-    find: "        if (this.inflight === mine) this.inflight = null;",
-    replace: "        this.inflight = null;",
+    find: "      if (this.inflight === mine) this.inflight = null;",
+    replace: "      this.inflight = null;",
     test: "tests/storage-serialization-and-single-flight.test.ts",
   },
   {
@@ -535,7 +535,7 @@ const MUTATIONS = [
     file: "src/client.ts",
     find:
       "    const endingSessionVersion =\n" +
-      "      activeToken?.sessionVersion ?? this.currentSessionVersion ?? undefined;",
+      "      activeToken?.sessionVersion ?? retry?.owned[0] ?? this.currentSessionVersion ?? undefined;",
     replace: "    const endingSessionVersion = this.currentSessionVersion ?? undefined;",
     test: "tests/session-binding.test.ts",
     only: "a logout from an unobserved stored token still carries the fingerprint",
@@ -612,8 +612,8 @@ const MUTATIONS = [
   {
     name: "topology 2/2: peer lifecycle does not invalidate the managed cache",
     file: "src/client.ts",
-    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    if (ending !== undefined && this.sharesCredential()) {",
-    replace: "    if (ending !== undefined && this.sharesCredential()) {",
+    find: "    (this.storage as { invalidateCache?: () => void }).invalidateCache?.();\n    // A per-tab credential is this tab's own grant",
+    replace: "    // A per-tab credential is this tab's own grant",
     test: "tests/lifecycle-topology.test.ts",
     only: "a server-managed storage whose clear() spares its cache is still invalidated",
   },
@@ -636,9 +636,8 @@ const MUTATIONS = [
   {
     name: "establishment 2/6: the terminal message skips invalidation",
     file: "src/client.ts",
-    find: "  private clearForTerminalLifecycle(mirror: StoredToken | null, ending?: string): Promise<void> {\n    return this.clearForPeerLifecycle(mirror, ending);",
-    replace:
-      "  private clearForTerminalLifecycle(_mirror: StoredToken | null, _ending?: string): Promise<void> {\n    return Promise.resolve();",
+    find: "  ): Promise<void> {\n    return this.peerClear(mirror, ending, issuedBefore);",
+    replace: "  ): Promise<void> {\n    return Promise.resolve();",
     test: "tests/session-establishment-and-declaration.test.ts",
     only: "a preloaded per-tab credential is not a newer session",
   },
@@ -885,7 +884,7 @@ const MUTATIONS = [
   {
     name: "refresh result saved over another login",
     file: "src/client.ts",
-    find: '          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (\n            (raw ? canonicalizeStoredToken(raw, "storage").sessionVersion : null) !== expectStored\n          ) {',
+    find: "          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (expectStored !== undefined && base !== expectStored) {",
     replace:
       "          // MUTATION ANCHOR: refresh result saved only over its own source.\n          if (false) {",
     test: "tests/round-two.test.ts",
@@ -902,7 +901,7 @@ const MUTATIONS = [
   {
     name: "peer clear removes another session",
     file: "src/client.ts",
-    find: '      // MUTATION ANCHOR: peer clear only of the session it names.\n      if (raw && canonicalizeStoredToken(raw, "storage").sessionVersion !== ending) return;',
+    find: '      // MUTATION ANCHOR: peer clear only of the session it names.\n      if (raw && canonicalizeStoredToken(raw, "storage").sessionVersion !== ending) return own;',
     replace: "      // MUTATION ANCHOR: peer clear only of the session it names.",
     test: "tests/session-ownership.test.ts",
     only: "a delayed terminal logout does not clear a login completed after the first clear",
@@ -935,7 +934,7 @@ const MUTATIONS = [
   {
     name: "logout retry gets a new operation",
     file: "src/client.ts",
-    find: "    const { operationId, startedAt } = this.pendingLogout ?? {",
+    find: "    const { operationId, startedAt } = retry ?? {",
     replace: "    const { operationId, startedAt } = null ?? {",
     test: "tests/session-ownership.test.ts",
     only: "a successful retry releases what the failed attempt blocked in other tabs",
@@ -1083,6 +1082,15 @@ const MUTATIONS = [
       "      // MUTATION ANCHOR: a peer logout of the same session completes a stuck one.\n      if (false) {",
     test: "tests/session-ownership.test.ts",
     only: "a logout that could not read completes once a peer logged out the same session",
+  },
+  {
+    name: "peer clears run without the write lock",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: peer clears hold the write lock.\n    const cleared = this.sharesCredential()\n      ? withCrossTabLock(\n          `${this.channelName}:refresh`,\n          this.useNavLocks,\n          step,\n          `${this.channelName}:peer`,\n        )\n      : step();",
+    replace:
+      "    // MUTATION ANCHOR: peer clears hold the write lock.\n    const cleared = step();",
+    test: "tests/session-ownership.test.ts",
+    only: "a peer's clear does not remove a login another tab is storing",
   },
 ];
 

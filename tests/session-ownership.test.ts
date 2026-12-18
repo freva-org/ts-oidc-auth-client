@@ -389,3 +389,84 @@ describe("logout recovery across tabs", () => {
     expect(b.revoked).toContain(first.accessToken);
   });
 });
+
+describe("peer clears and callback writes", () => {
+  it("a peer's clear does not remove a login another tab is storing", async () => {
+    const chains = new Map<string, Promise<unknown>>();
+    const original = (globalThis as { navigator?: unknown }).navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        locks: {
+          request(name: string, run: () => Promise<unknown>) {
+            const prev = chains.get(name) ?? Promise.resolve();
+            const next = prev.then(run, run);
+            chains.set(
+              name,
+              next.then(
+                () => undefined,
+                () => undefined,
+              ),
+            );
+            return next;
+          },
+        },
+      },
+    });
+    try {
+      const first = grant("first", 3600);
+      const second = grant("second", 7200);
+      const store = sharedStore(first);
+      let revokeRelease!: () => void;
+      const revokeHeld = new Promise<void>((r) => (revokeRelease = r));
+      const a = client(
+        store.adapter(),
+        async (url) => {
+          if (url === `${BASE}/revoke`) await revokeHeld;
+          return jsonRes({});
+        },
+        true,
+      );
+      const b = client(store.adapter(), () => jsonRes({}), true);
+      await Promise.all([a.c.getToken(), b.c.getToken()]);
+
+      let paused!: () => void;
+      const reachedPause = new Promise<void>((r) => (paused = r));
+      let resume!: () => void;
+      const resumed = new Promise<void>((r) => (resume = r));
+      // A's snapshot and re-read, then B's comparison pauses on a stale read.
+      store.scriptLoads(
+        () => first,
+        () => first,
+        () =>
+          (async () => {
+            paused();
+            await resumed;
+            return first;
+          })() as unknown as StoredToken,
+      );
+      const logout = a.c.logout({ localOnly: true });
+      await reachedPause;
+
+      const c = client(
+        store.adapter(),
+        (url) =>
+          url.startsWith(`${BASE}/callback`)
+            ? jsonRes(tokenResponse(second.accessToken, NOW + 7200))
+            : jsonRes({}),
+        true,
+      );
+      c.c.beginLogin();
+      const callback = c.c.handleCallback("https://app.test/cb?code=c&state=s").catch(() => null);
+      for (let i = 0; i < 5; i++) await settle();
+      resume();
+      await callback;
+      for (let i = 0; i < 5; i++) await settle();
+      expect(store.read()?.accessToken).toBe(second.accessToken);
+      revokeRelease();
+      await logout;
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: original });
+    }
+  });
+});

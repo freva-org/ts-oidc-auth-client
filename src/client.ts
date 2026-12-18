@@ -3567,20 +3567,41 @@ export class PyOidcAuthClient {
     ending?: string,
     issuedBefore?: number,
   ): Promise<void> {
-    return this.clearForPeerLifecycle(mirror, ending, issuedBefore);
+    return this.peerClear(mirror, ending, issuedBefore);
+  }
+
+  /**
+   * Clear for a peer's lifecycle message: under the lock callback writes take
+   * (shared storage), then in this tab's storage queue. Revocation happens
+   * after both are released.
+   */
+  private peerClear(mirror: StoredToken | null, ending?: string, issuedBefore?: number) {
+    const step = () =>
+      this.runStorageMutation(() => this.clearForPeerLifecycle(mirror, ending, issuedBefore));
+    // MUTATION ANCHOR: peer clears hold the write lock.
+    const cleared = this.sharesCredential()
+      ? withCrossTabLock(
+          `${this.channelName}:refresh`,
+          this.useNavLocks,
+          step,
+          `${this.channelName}:peer`,
+        )
+      : step();
+    return cleared.then(async (own) => {
+      if (!own.length) return;
+      await this.revokeWithOutcomes(own).catch(() => {
+        for (const t of own) this.credentials.retain(t);
+      });
+      this.syncPendingRevocationBlock();
+    });
   }
 
   private async clearForPeerLifecycle(
     mirror: StoredToken | null = null,
     ending?: string,
     issuedBefore?: number,
-  ): Promise<void> {
+  ): Promise<StoredToken[]> {
     (this.storage as { invalidateCache?: () => void }).invalidateCache?.();
-    if (ending !== undefined && this.sharesCredential()) {
-      const raw = await this.storage.load();
-      // MUTATION ANCHOR: peer clear only of the session it names.
-      if (raw && canonicalizeStoredToken(raw, "storage").sessionVersion !== ending) return;
-    }
     // A per-tab credential is this tab's own grant; the peer's logout did not
     // revoke it, so this tab does.
     const own: StoredToken[] = [];
@@ -3599,13 +3620,13 @@ export class PyOidcAuthClient {
       const raw = await this.storage.load();
       if (raw) own.push(canonicalizeStoredToken(raw, "storage"));
     }
-    await this.storage.clear("logout");
-    if (own.length) {
-      await this.revokeWithOutcomes(own).catch(() => {
-        for (const t of own) this.credentials.retain(t);
-      });
-      this.syncPendingRevocationBlock();
+    if (ending !== undefined && this.sharesCredential()) {
+      const raw = await this.storage.load();
+      // MUTATION ANCHOR: peer clear only of the session it names.
+      if (raw && canonicalizeStoredToken(raw, "storage").sessionVersion !== ending) return own;
     }
+    await this.storage.clear("logout");
+    return own;
   }
 
   /** Fixed, redacted report of a peer clear this tab could not honour. */
@@ -3669,9 +3690,7 @@ export class PyOidcAuthClient {
       // Routed through the SAME queue as persistence and logout clearing, so a
       // peer clear cannot interleave with a save that is already in flight.
       const issuedBefore = message.reason === "user-logout" ? message.startedAt : undefined;
-      void this.runStorageMutation(() =>
-        this.clearForPeerLifecycle(mirror, message.sessionVersion, issuedBefore),
-      )
+      void this.peerClear(mirror, message.sessionVersion, issuedBefore)
         .then(() => {
           this.gate.endPendingOp();
           op.settled = true;
@@ -3718,12 +3737,10 @@ export class PyOidcAuthClient {
       // MUTATION ANCHOR: the terminal message is a real invalidation.
       // For a tab that MISSED `session-cleared` this is the only chance to
       // drop the credential, so reaching here must actually clear storage.
-      void this.runStorageMutation(() =>
-        this.clearForTerminalLifecycle(
-          mirror,
-          message.sessionVersion,
-          message.reason === "user-logout" ? message.startedAt : undefined,
-        ),
+      void this.clearForTerminalLifecycle(
+        mirror,
+        message.sessionVersion,
+        message.reason === "user-logout" ? message.startedAt : undefined,
       )
         .then(() => {
           this.gate.endPendingOp();
