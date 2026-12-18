@@ -1,0 +1,13 @@
+name: ts-oidc-auth-client CodeQL
+
+paths-ignore:
+  - "**/node_modules/**"
+  - "dist/**"
+  - "coverage/**"
+  # Test code never ships; findings there are noise.
+  - "tests/**"
+  - "browser-tests/**"
+  - "**/*.test.ts"
+
+queries:
+  - uses: security-extended

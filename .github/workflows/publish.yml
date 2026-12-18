@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- gated by require-ci-success.mjs
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+  workflow_dispatch:
+
+# Two runs must not race each other into the registry.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: version or publish
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      id-token: write # OIDC token for npm trusted publishing
+
+    steps:
+      # `main`, not the verified SHA: changesets pushes a version commit and opens a PR, and it
+      # needs a branch to do that on. The check below is what keeps the two honest.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+
+      - name: Require a successful CI run for this exact commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKFLOW_RUN_JSON: ${{ toJSON(github.event.workflow_run) }}
+        run: |
+          VERIFY_SHA="$(git rev-parse HEAD)" node scripts/require-ci-success.mjs
+
+      - name: Create freva-bot app token
+        id: app-token
+        if: ${{ vars.FREVA_BOT_APP_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.FREVA_BOT_APP_ID }}
+          private-key: ${{ secrets.FREVA_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Pick token
+        id: tok
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          DEFAULT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            echo "Acting as freva-bot."
+            echo "token=$APP_TOKEN" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::freva-bot unavailable; acting as github-actions[bot]." \
+                 "The version PR it opens will not trigger CI."
+            echo "token=$DEFAULT_TOKEN" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      # registry-url is required
+      - name: Clear the empty auth token setup-node writes
+        run: sed -i '/_authToken/d' "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+
+      # Trusted publishing needs npm >= 11.5.1. NOT `npm@latest`: npm 12 returns
+      # `npm info --json` as an array, which changesets misreads as "unpublished".
+      - name: Pin npm
+        run: npm install -g npm@11.19.0
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Changesets present -> open/refresh the "Version Packages" PR, publish
+      # nothing. Changesets consumed -> that PR was just merged, so the publish
+      # step below runs. An ordinary feature merge can only move the release PR
+      # forward; CI's `changeset-required` job refuses a hand-bumped version.
+      - name: Version
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        # v2 takes the token as an input only: a GITHUB_TOKEN env that differs is refused.
+        with:
+          github-token: ${{ steps.tok.outputs.token }}
+          version-script: npx changeset version
+          pr-title: "chore: version packages"
+          commit-message: "chore: version packages"
+
+      # prepublishOnly runs the strict three-engine browser gate, so the engines
+      # have to be here before publishing.
+      - name: Install Playwright engines
+        if: steps.changesets.outputs.has-changesets == 'false'
+        run: npm exec -- playwright install --with-deps chromium firefox webkit
+
+      # `changeset publish` skips a version already on the registry, so a merge
+      # that releases nothing is a no-op, and a re-run finishes a partial release.
+      # prepack builds; prepublishOnly runs every release gate.
+      - name: Publish
+        if: steps.changesets.outputs.has-changesets == 'false'
+        run: npm run release
+
+      # `changeset publish` creates the release tag locally; push it. A tag marks
+      # the commit that released its version, so an existing one keeps its target.
+      - name: Push release tags
+        if: steps.changesets.outputs.has-changesets == 'false'
+        env:
+          GH_TOKEN: ${{ steps.tok.outputs.token }}
+        run: |
+          git remote set-url origin \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          existing=$(git ls-remote --tags origin | sed 's#.*refs/tags/##; s#\^{}$##' | sort -u)
+          for tag in $(git tag --points-at HEAD); do
+            if printf '%s\n' "$existing" | grep -qxF "$tag"; then
+              echo "$tag is already tagged."
+              continue
+            fi
+            git push origin "refs/tags/$tag"
+          done
