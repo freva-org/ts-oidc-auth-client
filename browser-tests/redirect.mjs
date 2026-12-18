@@ -19,6 +19,7 @@ function cors(req, res) {
 }
 
 const received = [];
+const atA = [];
 let phase = "baseline";
 
 const b = http.createServer((req, res) => {
@@ -51,6 +52,11 @@ const a = http.createServer((req, res) => {
     return res.end();
   }
   if (url.pathname === "/redirect") {
+    atA.push({
+      phase,
+      authorization: req.headers["authorization"] ?? null,
+      csrf: req.headers["x-csrftoken"] ?? null,
+    });
     res.writeHead(302, { Location: `${B}/landed` });
     return res.end();
   }
@@ -71,6 +77,7 @@ const A = `http://localhost:${a.address().port}`;
 
 const results = await eachBrowser(async (browser) => {
   received.length = 0;
+  atA.length = 0;
   phase = "baseline";
   const page = await browser.newPage();
   await page.goto(`${A}/`);
@@ -112,6 +119,25 @@ const results = await eachBrowser(async (browser) => {
       } catch (e) {
         r.authFetch = `blocked:${e.constructor.name}`;
       }
+      auth.destroy();
+
+      const bff = new mod.PyOidcAuthClient({
+        authBaseUrl: `${A}/auth/v2`,
+        redirectUri: `${A}/cb`,
+        storage: new mod.ServerManagedStorage({
+          transport: "bff",
+          csrf: { headerName: "X-CSRFToken", token: () => "PLACEHOLDER" },
+        }),
+        crossTab: false,
+        security: { allowedResourceOrigins: [A, B] },
+      });
+      try {
+        await bff.fetch(`${A}/redirect`);
+        r.bffFetch = "completed";
+      } catch (e) {
+        r.bffFetch = `blocked:${e.constructor.name}`;
+      }
+      bff.destroy();
       return r;
     },
     { A, B },
@@ -122,12 +148,23 @@ const results = await eachBrowser(async (browser) => {
   const base = received.filter((x) => x.phase === "baseline");
   const baseLeaked = base.some((x) => x.authorization || x.csrf);
   const libLeaked = mine.some((x) => x.authorization || x.csrf);
-  const pass = out.authFetch.startsWith("blocked") && mine.length === 0 && !libLeaked;
+  const sentA = atA.filter((x) => x.phase === "authfetch");
+  const bearerSent = sentA.some((x) => x.authorization?.startsWith("Bearer "));
+  const csrfSent = sentA.some((x) => x.csrf === "PLACEHOLDER" && !x.authorization);
+  const pass =
+    base.length > 0 &&
+    bearerSent &&
+    csrfSent &&
+    out.authFetch.startsWith("blocked") &&
+    out.bffFetch.startsWith("blocked") &&
+    mine.length === 0 &&
+    !libLeaked;
   return {
     pass,
     detail:
       `baseline=${out.baseline} baselineReachedB=${base.length}` +
       ` baselineLeakedCreds=${baseLeaked} | authFetch=${out.authFetch}` +
+      ` | bearerAtA=${bearerSent} csrfAtA=${csrfSent} bff=${out.bffFetch}` +
       ` reachedB=${mine.length} leakedCreds=${libLeaked}`,
   };
 });

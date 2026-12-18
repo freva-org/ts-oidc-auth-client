@@ -2547,6 +2547,8 @@ export class PyOidcAuthClient {
       const res = await this.fetchImpl(`${this.base}/.well-known/jwks.json`, {
         headers: { Accept: "application/json" },
         cache: "no-store",
+        // MUTATION ANCHOR: unauthenticated JWKS probe.
+        credentials: "omit",
       });
       checks.push({
         name: "broker-jwks",

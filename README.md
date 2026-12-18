@@ -71,7 +71,7 @@ const auth = new PyOidcAuthClient({
 });
 
 console.log(auth.loginUrl({ offlineAccess: true }));
-console.log(auth.isCallbackUrl("https://app.example/cb?code=a&state=b")); // true
+console.log(auth.isCallbackUrl("https://app.example/auth/callback?code=a&state=b")); // true
 ```
 
 ## Quickstart (pure SPA, per-tab session)
@@ -89,27 +89,42 @@ const auth = new PyOidcAuthClient({
     // In broker mode the Bearer IS the refresh credential, so auth.fetch()
     // throws OriginNotAllowedError rather than decorate an arbitrary URL.
     allowedResourceOrigins: ["https://www.freva.example"],
+    // Providers such as Keycloak send `iss` on the callback; it is rejected
+    // unless it matches this exactly.
+    expectedIssuer: "https://sso.freva.example/realms/freva",
   },
 });
 
-// Anywhere in the app:
-if (auth.isCallbackUrl()) {
-  await auth.handleCallback(); // exchanges code+state via XHR,
-  const next = auth.consumeReturnPath(); // scrubs only the OIDC params
-  if (next) history.replaceState(null, "", next);
-} else if (!(await auth.getToken())) {
+async function bootstrap(): Promise<boolean> {
+  if (auth.isCallbackUrl()) {
+    await auth.handleCallback(); // exchanges code+state via XHR,
+    const next = auth.consumeReturnPath(); // scrubs only the OIDC params
+    if (next) history.replaceState(null, "", next);
+    return true;
+  }
+  if (await auth.getToken()) return true;
   auth.login({ next: location.pathname + location.search });
   // next is validated to a same-origin relative path (open-redirect guard)
+  return false; // the page is navigating away
 }
 
-// Authenticated calls - refresh, Bearer header and a single gated
-// 401 retry are handled for you:
-const res = await auth.fetch("/api/freva-nextgen/databrowser/data-search?...");
+if (await bootstrap()) {
+  // Authenticated calls - refresh, Bearer header and a single gated
+  // 401 retry are handled for you:
+  const res = await auth.fetch("/api/freva-nextgen/databrowser/data-search?...");
+}
 ```
 
 No app backend participates: the callback exchange is a plain `GET
 {base}/callback` XHR; PKCE and the confidential client secret stay on the
 auth server.
+
+`logout()` revokes the token with `POST {base}/revoke` and treats any failure,
+including a 404, as an incomplete logout: it rejects, skips the navigation and
+blocks a new login until a retry succeeds. py-oidc-auth does not serve
+`/revoke` yet. Until your server does, set
+`security.acknowledgeUnsupportedRevocation: true`; logout then only warns, and
+`diagnose()` stays non-OK.
 
 ## Storage modes
 

@@ -849,6 +849,14 @@ const MUTATIONS = [
     test: "tests/review-regressions.test.ts",
     only: "a peer's rejected refresh leaves this tab's own credential alone",
   },
+  {
+    name: "JWKS probe sends cookies",
+    file: "src/client.ts",
+    find: '        // MUTATION ANCHOR: unauthenticated JWKS probe.\n        credentials: "omit",',
+    replace: "        // MUTATION ANCHOR: unauthenticated JWKS probe.",
+    test: "tests/review-regressions.test.ts",
+    only: "probes JWKS without cookies",
+  },
 ];
 
 let failures = 0;

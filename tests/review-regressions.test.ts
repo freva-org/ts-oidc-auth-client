@@ -466,3 +466,15 @@ describe("cross-tab lifecycle with independent credentials", () => {
     }
   });
 });
+
+describe("diagnostics", () => {
+  it("probes JWKS without cookies", async () => {
+    const seen: (RequestCredentials | undefined)[] = [];
+    const { client } = mk(new MemoryStorage(), (url, _req, init) => {
+      if (url.endsWith("/.well-known/jwks.json")) seen.push(init.credentials);
+      return jsonRes({ keys: [] });
+    });
+    await client.diagnose();
+    expect(seen).toEqual(["omit"]);
+  });
+});
