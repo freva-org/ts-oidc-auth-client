@@ -205,10 +205,14 @@ began after they were issued, or by their own operation.
 **Peer logout completion.** A tab that receives a peer's logout clears and revokes its own
 credentials (a per-tab token, a memory copy, its own managed bearer) and emits `logout`
 only after that work has settled and every revocation succeeded; a failed one leaves the
-tab blocked with `revocation-failed` until its own `logout()` succeeds.
+tab blocked with `revocation-failed` until its own `logout()` succeeds. The same rule
+decides every completion in the tab: a later peer message or a local `logout()` first
+waits for all peer-triggered work still in flight, outside the storage lock.
 
 **Overlapping managed pulls.** When a forced refresh and an earlier pull overlap, the
-newest answer wins for every caller, including the one that started the earlier pull.
+newest answer wins for every caller, including the one that started the earlier pull,
+and also when that earlier pull ends in a transient failure. A clear, a refusal
+(401/403) or a contract error is not overridden.
 
 Proactive trigger: `exp − now ≤ refreshBufferSeconds` (default 120) with
 `clockSkewSeconds` (default 30) folded into expiry checks. On _transient_ failure with a
