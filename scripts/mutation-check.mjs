@@ -803,6 +803,31 @@ const MUTATIONS = [
     test: "tests/review-regressions.test.ts",
     only: "a login without next drops an earlier return path",
   },
+  {
+    name: "userinfo returned after logout",
+    file: "src/client.ts",
+    find: "    // MUTATION ANCHOR: userinfo decoded after logout.\n    this.assertLease(lease);",
+    replace: "    // MUTATION ANCHOR: userinfo decoded after logout.",
+    test: "tests/review-regressions.test.ts",
+    only: "userinfo does not return a profile decoded after logout",
+  },
+  {
+    name: "token pull sent after a clear",
+    file: "src/storage/serverManaged.ts",
+    find: "      // MUTATION ANCHOR: no token pull after a clear.\n      if (this.epoch !== startedAt) return null;",
+    replace: "      // MUTATION ANCHOR: no token pull after a clear.",
+    test: "tests/review-regressions.test.ts",
+    only: "sends no token request once a clear happened during the CSRF lookup",
+  },
+  {
+    name: "relative callback cleanup URL",
+    file: "src/client.ts",
+    find: '    // MUTATION ANCHOR: absolute callback cleanup URL.\n    history.replaceState(history.state, "", u.href);',
+    replace:
+      '    // MUTATION ANCHOR: absolute callback cleanup URL.\n    history.replaceState(history.state, "", u.pathname + u.search + u.hash);',
+    test: "tests/review-regressions.test.ts",
+    only: "replaces the address with an absolute same-origin URL",
+  },
 ];
 
 let failures = 0;

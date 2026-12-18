@@ -1,14 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthError,
   MemoryStorage,
   PyOidcAuthClient,
+  ServerManagedStorage,
   type AuthConfig,
   type AuthEvent,
   type StoredToken,
   type TokenStorage,
 } from "../src/index.js";
-import { fetchView, jsonRes, makeJwt, stored, tokenResponse } from "./helpers.js";
+import {
+  accessOnlyResponse,
+  fetchView,
+  jsonRes,
+  makeJwt,
+  stored,
+  tokenResponse,
+} from "./helpers.js";
 
 const NOW = 1_700_000_000;
 const BASE = "https://api.test/auth/v2";
@@ -24,7 +32,7 @@ const created: PyOidcAuthClient[] = [];
 
 function mk(
   storage: TokenStorage,
-  handler: (url: string, req: Sent) => Response | Promise<Response>,
+  handler: (url: string, req: Sent, init: RequestInit) => Response | Promise<Response>,
   extra: Partial<AuthConfig> = {},
 ) {
   const sent: Sent[] = [];
@@ -37,7 +45,7 @@ function mk(
       authorization: new Headers(view.init.headers).get("Authorization"),
     };
     sent.push(s);
-    return handler(view.url, s);
+    return handler(view.url, s, view.init);
   }) as typeof fetch;
   const client = new PyOidcAuthClient({
     authBaseUrl: BASE,
@@ -287,5 +295,113 @@ describe("pending logins and return paths", () => {
     client.beginLogin();
     await client.handleCallback("https://app.test/cb?code=c&state=s");
     expect(client.consumeReturnPath()).toBeNull();
+  });
+});
+
+describe("responses that finish after logout", () => {
+  it("userinfo does not return a profile decoded after logout", async () => {
+    const s = new MemoryStorage();
+    s.save(stored(makeJwt({ sub: "u", exp: NOW + 3600 }), NOW + 3600));
+    const body = gate();
+    const { client } = mk(s, (url) => {
+      if (!url.endsWith("/userinfo")) return jsonRes({});
+      const stream = new ReadableStream<Uint8Array>({
+        async start(c) {
+          await body.promise;
+          c.enqueue(new TextEncoder().encode('{"sub":"u","email":"u@example.org"}'));
+          c.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "application/json" } });
+    });
+    const pending = client.userinfo().then(
+      () => "profile",
+      (e: Error) => e.constructor.name,
+    );
+    await settle();
+    await client.logout({ localOnly: true });
+    body.release();
+    expect(await pending).toBe("NotAuthenticatedError");
+  });
+});
+
+const stalledBody = (init: RequestInit | undefined) =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("{"));
+        init?.signal?.addEventListener("abort", () =>
+          c.error(new DOMException("aborted", "AbortError")),
+        );
+      },
+    }),
+    { headers: { "Content-Type": "application/json" } },
+  );
+
+describe("server-managed token pulls", () => {
+  it("sends no token request once a clear happened during the CSRF lookup", async () => {
+    const csrf = gate();
+    let mints = 0;
+    const sm = new ServerManagedStorage({
+      transport: "bearer-from-endpoint",
+      tokenEndpoint: "https://app.test/api/token",
+      csrf: {
+        headerName: "X-CSRFToken",
+        token: async () => {
+          await csrf.promise;
+          return "c";
+        },
+      },
+      fetchImpl: (async () => {
+        mints++;
+        return jsonRes(accessOnlyResponse(makeJwt({ sub: "u", exp: NOW + 300 }), NOW + 300));
+      }) as typeof fetch,
+    });
+    const pending = sm.load();
+    await settle();
+    await sm.clear("logout");
+    csrf.release();
+    expect(await pending).toBeNull();
+    expect(mints).toBe(0);
+  });
+
+  it("gives up on a body that stalls past the timeout", async () => {
+    const sm = new ServerManagedStorage({
+      transport: "bearer-from-endpoint",
+      tokenEndpoint: "https://app.test/api/token",
+      acknowledgeNoCsrf: true,
+      timeoutMs: 20,
+      fetchImpl: (async (_: RequestInfo | URL, init?: RequestInit) =>
+        stalledBody(init)) as typeof fetch,
+    });
+    expect(await sm.load()).toBeNull();
+  });
+});
+
+describe("broker refresh timeout", () => {
+  it("covers the response body, not just the headers", async () => {
+    const s = new MemoryStorage();
+    s.save(stored(makeJwt({ sub: "u", exp: NOW + 3600 }), NOW + 3600));
+    const { client } = mk(s, (_url, _req, init) => stalledBody(init), { refreshTimeoutMs: 20 });
+    await expect(client.refresh({ force: true })).rejects.toMatchObject({
+      kind: "transient_network",
+    });
+  });
+});
+
+describe("callback cleanup", () => {
+  it("replaces the address with an absolute same-origin URL", async () => {
+    const origin = location.origin;
+    history.replaceState(null, "", `${origin}/app/cb?code=c&state=s#/plots/42`);
+    const jwt = makeJwt({ sub: "u", exp: NOW + 3600 });
+    const { client } = mk(new MemoryStorage(), () => jsonRes(tokenResponse(jwt, NOW + 3600)), {
+      redirectUri: `${origin}/app/cb`,
+      security: { allowInsecureTransport: true },
+    });
+    seedLogin(client);
+    const spy = vi.spyOn(history, "replaceState");
+    await client.handleCallback();
+    expect(spy.mock.calls.at(-1)?.[2]).toBe(`${origin}/app/cb#/plots/42`);
+    spy.mockRestore();
   });
 });

@@ -356,12 +356,15 @@ export class ServerManagedStorage implements TokenStorage {
         );
       }
       if (!opts.tokenEndpoint) return null;
+      const csrf = await this.csrfHeaders();
+      // MUTATION ANCHOR: no token pull after a clear.
+      if (this.epoch !== startedAt) return null;
       const doFetch = opts.fetchImpl ?? fetch;
       const controller = new AbortController();
+      // Covers the body too: a stalled body would otherwise hold the pull open.
       const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10_000);
-      let res: Response;
       try {
-        res = await doFetch(opts.tokenEndpoint, {
+        const res = await doFetch(opts.tokenEndpoint, {
           method: opts.tokenEndpointMethod ?? "POST",
           credentials: "include",
           // A minted credential must never be served from the HTTP cache, a
@@ -370,17 +373,15 @@ export class ServerManagedStorage implements TokenStorage {
           // A redirected token endpoint means the session is gone (SSO bounce)
           // or something is intercepting; do not follow it with credentials.
           redirect: "error",
-          headers: {
-            Accept: "application/json",
-            ...(await this.csrfHeaders()),
-          },
+          headers: { Accept: "application/json", ...csrf },
           signal: controller.signal,
         });
+        if (!res.ok) return null;
+        const json: unknown = await res.json();
+        return store(this.enforceContract(normalizeTokenResponse(json)));
       } finally {
         clearTimeout(timer);
       }
-      if (!res.ok) return null;
-      return store(this.enforceContract(normalizeTokenResponse(await res.json())));
     } catch (e) {
       // A broken contract is a configuration fault, not a transient miss:
       // swallowing it would silently downgrade the mode's guarantees.

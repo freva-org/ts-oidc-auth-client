@@ -83,6 +83,9 @@ survives.
 `FormData` bodies unchanged, on the first send and on the 401 retry, for Bearer
 and BFF, and that `mode: "no-cors"` is refused before anything is sent.
 
+`callback-base.mjs` proves the callback URL is cleaned on a page whose `<base>`
+points at another origin.
+
 ## Sandboxes with a pre-installed browser
 
 Some CI sandboxes ship a Playwright browser at a fixed path and block the

@@ -1396,6 +1396,7 @@ export class PyOidcAuthClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let res: Response;
+    let bodyText = "";
     try {
       // Immediately before the credential leaves the page. Everything above -
       // binding the destination, deriving the credential - is synchronous, but
@@ -1412,6 +1413,8 @@ export class PyOidcAuthClient {
         redirect: "error",
         signal: controller.signal,
       });
+      // Inside the timeout: a stalled body would hold the refresh lock forever.
+      if (res.ok) bodyText = await res.text();
     } catch (e) {
       if (e instanceof NotAuthenticatedError) throw e; // session ended, not network
       this.emit({ type: "refresh-failed", kind: "transient_network" });
@@ -1476,7 +1479,7 @@ export class PyOidcAuthClient {
       throw new RefreshError(kind, res.status);
     }
 
-    const token = normalizeTokenResponse(await res.json(), this.now());
+    const token = normalizeTokenResponse(JSON.parse(bodyText), this.now());
     // Register BEFORE the lease check. The server has already minted this
     // credential; if the session ended in the meantime it is an orphan that is
     // live server-side, and something has to invalidate it.
@@ -2504,11 +2507,15 @@ export class PyOidcAuthClient {
           "session-userinfo route.",
       );
     }
+    const lease = this.gate.lease();
     const res = await this.fetch(endpoint, {
       headers: { Accept: "application/json" },
     });
     if (!res.ok) throw new AuthError(`userinfo failed with ${res.status}.`);
-    return (await res.json()) as T;
+    const profile = (await res.json()) as T;
+    // MUTATION ANCHOR: userinfo decoded after logout.
+    this.assertLease(lease);
+    return profile;
   }
 
   // ------------------------------------------------------------------
@@ -3595,9 +3602,10 @@ export class PyOidcAuthClient {
     }
     // Scrub protocol parameters out of the FRAGMENT too, preserving any
     // unrelated SPA hash (a router path, an anchor).
-    const cleanedHash = scrubFragment(u.hash);
-    const qs = u.searchParams.toString();
-    history.replaceState(history.state, "", u.pathname + (qs ? `?${qs}` : "") + cleanedHash);
+    u.hash = scrubFragment(u.hash);
+    // Absolute: a relative URL would resolve against a <base> element.
+    // MUTATION ANCHOR: absolute callback cleanup URL.
+    history.replaceState(history.state, "", u.href);
   }
 
   /**

@@ -30,7 +30,7 @@
     "lint": "eslint .",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run check:bytes && npm run check:mutations && npm run test:browser:strict",
-    "test:browser": "node browser-tests/redirect.mjs && node browser-tests/callback.mjs && node browser-tests/document-base.mjs && node browser-tests/request-body.mjs",
+    "test:browser": "node browser-tests/redirect.mjs && node browser-tests/callback.mjs && node browser-tests/document-base.mjs && node browser-tests/request-body.mjs && node browser-tests/callback-base.mjs",
     "browsers:install": "node scripts/install-browsers.mjs",
     "test:browser:strict": "BROWSER_STRICT=1 npm run test:browser",
     "check:bytes": "node scripts/check-bytes.mjs",
