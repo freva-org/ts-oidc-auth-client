@@ -1,5 +1,3 @@
-// Drop into tests/ and run npm test -- tests/managed-round-three.test.ts.
-// All responses are local. Vitest also reports unhandled rejections separately.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CsrfUnavailableError,

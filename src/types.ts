@@ -1,7 +1,7 @@
 /**
  * Core types for the py-oidc-auth TypeScript client.
  *
- * Design invariants (see docs/SPEC.md):
+ * Design invariants:
  * - Topology-blind about deployment: the library never guesses whether a
  *   backend exists. Credential handling is not permissive, though - `storage`
  *   and the resource-origin allowlist are explicit integrator decisions.

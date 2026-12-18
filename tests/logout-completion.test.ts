@@ -1,4 +1,3 @@
-// Run npm test -- tests/round-five.test.ts. All network and channel I/O is simulated.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,

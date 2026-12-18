@@ -401,7 +401,7 @@ export class OidcAuthClient {
       throw new AuthError(
         "AuthConfig.storage is required - choosing where the credential " +
           "rests is a deployment decision (MemoryStorage | CookieStorage | " +
-          "ServerManagedStorage | custom TokenStorage). See docs/SPEC.md §3.",
+          "ServerManagedStorage | custom TokenStorage). See README, Storage modes.",
       );
     }
 
@@ -972,7 +972,7 @@ export class OidcAuthClient {
     }
     // Record that a login started in THIS tab. handleCallback() refuses a
     // callback without it. This only shows that some login began here; it is
-    // not bound to the provider's response (see docs/SPEC.md).
+    // not bound to the provider's response.
     this.writeSession(
       this.txnKey(),
       JSON.stringify({ id: randomId(), at: this.now(), startedAt: wallClockMs() }),

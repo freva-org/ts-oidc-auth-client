@@ -1,5 +1,3 @@
-// Drop into tests/ and run npm test -- tests/ownership-round-three.test.ts.
-// Synthetic responses only. No account or running broker is required.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OidcAuthClient,

@@ -1,5 +1,3 @@
-// Drop into tests/ and run npm test -- tests/round-two.test.ts.
-// Synthetic responses only. No account or running broker is required.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,

@@ -983,7 +983,7 @@ describe("diagnose", () => {
     const jwks = report.checks.find((c) => c.name === "broker-jwks")!;
     expect(jwks.ok).toBe(false);
     expect(jwks.hint).toMatch(/CORS|reachable/i);
-    // Non-fatal by design (SPEC 7): passthrough servers have no broker JWKS,
+    // Non-fatal by design: passthrough servers have no broker JWKS,
     // so this must not permanently redden every report on such a deployment.
     expect(jwks.severity).toBe("warn");
     expect(report.ok).toBe(true);

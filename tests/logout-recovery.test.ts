@@ -1,5 +1,3 @@
-// Drop into tests/ and run npm test -- tests/round-four.test.ts.
-// All HTTP responses and cross-tab messages are local fixtures.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MemoryStorage,
