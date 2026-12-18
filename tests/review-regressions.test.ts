@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  AuthError,
+  MemoryStorage,
+  PyOidcAuthClient,
+  type AuthConfig,
+  type AuthEvent,
+  type StoredToken,
+  type TokenStorage,
+} from "../src/index.js";
+import { fetchView, jsonRes, makeJwt, stored, tokenResponse } from "./helpers.js";
+
+const NOW = 1_700_000_000;
+const BASE = "https://api.test/auth/v2";
+const API = "https://api.test/data";
+
+interface Sent {
+  url: string;
+  method: string;
+  authorization: string | null;
+}
+
+const created: PyOidcAuthClient[] = [];
+
+function mk(
+  storage: TokenStorage,
+  handler: (url: string, req: Sent) => Response | Promise<Response>,
+  extra: Partial<AuthConfig> = {},
+) {
+  const sent: Sent[] = [];
+  const events: AuthEvent[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const view = fetchView(input, init);
+    const s: Sent = {
+      url: view.url,
+      method: view.init.method ?? "GET",
+      authorization: new Headers(view.init.headers).get("Authorization"),
+    };
+    sent.push(s);
+    return handler(view.url, s);
+  }) as typeof fetch;
+  const client = new PyOidcAuthClient({
+    authBaseUrl: BASE,
+    redirectUri: "https://app.test/cb",
+    crossTab: false,
+    now: () => NOW,
+    navigate: () => undefined,
+    onEvent: (e) => events.push(e),
+    storage,
+    fetchImpl,
+    ...extra,
+    security: { warnOnBrowserReadableRefresh: false, ...extra.security },
+  });
+  created.push(client);
+  return { client, sent, events };
+}
+
+function seedLogin(client: PyOidcAuthClient) {
+  sessionStorage.setItem(`${client.channelName}:txn`, JSON.stringify({ id: "t", at: NOW }));
+}
+
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>((r) => (release = r));
+  return { promise, release };
+}
+
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+beforeEach(() => sessionStorage.clear());
+afterEach(() => {
+  for (const c of created.splice(0)) c.destroy();
+  sessionStorage.clear();
+});
+
+describe("a failed write never lets a retry use another account", () => {
+  it("does not adopt the previous account still in storage", async () => {
+    const jwtA = makeJwt({ sub: "alice", jti: "a", exp: NOW + 7200 });
+    const jwtB = makeJwt({ sub: "bob", jti: "b", exp: NOW + 3600 });
+    const storage: TokenStorage = {
+      kind: "custom",
+      persistent: true,
+      load: () => stored(jwtA, NOW + 7200),
+      save: () => {
+        throw new Error("quota");
+      },
+      clear: () => undefined,
+    };
+    const { client, sent } = mk(storage, (url) => {
+      if (url.startsWith(`${BASE}/callback`)) return jsonRes(tokenResponse(jwtB, NOW + 3600));
+      if (url === `${BASE}/token`) return jsonRes({ detail: "invalid" }, 401);
+      return new Response(null, {
+        status: 401,
+        headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+      });
+    });
+    seedLogin(client);
+    await client.handleCallback("https://app.test/cb?code=c&state=s");
+
+    const res = await client.fetch(API).catch((e: unknown) => e);
+    expect(res instanceof Response ? res.status : res).not.toBe(200);
+    expect(sent.filter((s) => s.authorization === `Bearer ${jwtA}`)).toEqual([]);
+  });
+
+  it("still adopts a newer token of the same subject from shared storage", async () => {
+    const mine = stored(makeJwt({ sub: "u", jti: "old", exp: NOW + 60 }), NOW + 60);
+    const peer = stored(makeJwt({ sub: "u", jti: "new", exp: NOW + 7200 }), NOW + 7200);
+    const loads = [mine, mine, peer];
+    const storage: TokenStorage = {
+      kind: "custom",
+      lifecycleIdentity: "shared-credential",
+      persistent: true,
+      load: () => loads.shift() ?? peer,
+      save: () => undefined,
+      clear: () => undefined,
+    };
+    const { client } = mk(storage, () => jsonRes({ detail: "invalid" }, 401));
+    const token = await client.refresh({ force: true });
+    expect(token.sessionVersion).toBe(peer.sessionVersion);
+  });
+
+  it("does not adopt a newer token of the same subject from per-tab storage", async () => {
+    const mine = stored(makeJwt({ sub: "u", jti: "old", exp: NOW + 60 }), NOW + 60);
+    const other = stored(makeJwt({ sub: "u", jti: "new", exp: NOW + 7200 }), NOW + 7200);
+    const loads = [mine, mine, other];
+    const storage: TokenStorage = {
+      kind: "custom",
+      lifecycleIdentity: "per-tab",
+      persistent: true,
+      load: () => loads.shift() ?? other,
+      save: () => undefined,
+      clear: () => undefined,
+    };
+    const { client } = mk(storage, () => jsonRes({ detail: "invalid" }, 401));
+    await expect(client.refresh({ force: true })).rejects.toThrow();
+  });
+
+  it("does not adopt an older token or another subject from shared storage", async () => {
+    for (const other of [
+      stored(makeJwt({ sub: "u", jti: "pred", exp: NOW + 30 }), NOW + 30),
+      stored(makeJwt({ sub: "someone-else", jti: "x", exp: NOW + 7200 }), NOW + 7200),
+    ]) {
+      const mine = stored(makeJwt({ sub: "u", jti: "cur", exp: NOW + 60 }), NOW + 60);
+      const loads = [mine, mine, other];
+      const storage: TokenStorage = {
+        kind: "custom",
+        lifecycleIdentity: "shared-credential",
+        persistent: true,
+        load: () => loads.shift() ?? other,
+        save: () => undefined,
+        clear: () => undefined,
+      };
+      const { client } = mk(storage, () => jsonRes({ detail: "invalid" }, 401));
+      await expect(client.refresh({ force: true })).rejects.toThrow();
+    }
+  });
+});
+
+describe("a refresh from an ended session cannot end the new one", () => {
+  it("leaves the new login alone when its delayed re-read comes back empty", async () => {
+    const oldJwt = makeJwt({ sub: "u", jti: "old", exp: NOW + 30 });
+    const newJwt = makeJwt({ sub: "u", jti: "new", exp: NOW + 7200 });
+    let cur: StoredToken | null = stored(oldJwt, NOW + 30);
+    const g = gate();
+    let loads = 0;
+    const storage: TokenStorage = {
+      kind: "custom",
+      persistent: true,
+      load: async () => {
+        if (++loads === 2) {
+          await g.promise;
+          return null;
+        }
+        return cur;
+      },
+      save: (t) => {
+        cur = t;
+      },
+      clear: () => {
+        cur = null;
+      },
+    };
+    const { client } = mk(storage, (url) =>
+      url.startsWith(`${BASE}/callback`) ? jsonRes(tokenResponse(newJwt, NOW + 7200)) : jsonRes({}),
+    );
+    const pending = client.refresh({ force: true }).then(
+      () => "resolved",
+      (e: Error) => e.constructor.name,
+    );
+    await settle();
+    await client.logout({ localOnly: true }).catch(() => undefined);
+    client.login();
+    await client.handleCallback("https://app.test/cb?code=c&state=s");
+    g.release();
+
+    expect(await pending).toBe("NotAuthenticatedError");
+    expect(cur?.accessToken).toBe(newJwt);
+  });
+});
+
+describe("auth.fetch request rules", () => {
+  const withToken = () => {
+    const s = new MemoryStorage();
+    s.save(stored(makeJwt({ sub: "u", exp: NOW + 3600 }), NOW + 3600));
+    return s;
+  };
+
+  it("refuses no-cors before sending anything", async () => {
+    const { client, sent } = mk(withToken(), () => jsonRes({}));
+    await expect(client.fetch(API, { method: "POST", mode: "no-cors" })).rejects.toBeInstanceOf(
+      AuthError,
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("does not rotate its own token for a 401 on the caller's Authorization", async () => {
+    const { client, sent } = mk(withToken(), (url) =>
+      url === `${BASE}/token`
+        ? jsonRes(tokenResponse(makeJwt({ sub: "u", jti: "n", exp: NOW + 7200 }), NOW + 7200))
+        : new Response(null, {
+            status: 401,
+            headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+          }),
+    );
+    const res = await client.fetch(API, { headers: { Authorization: "Bearer caller-owned" } });
+    expect(res.status).toBe(401);
+    expect(sent.map((s) => s.url)).toEqual([API]);
+  });
+});

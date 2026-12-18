@@ -730,6 +730,55 @@ const MUTATIONS = [
     test: "tests/lease-propagation.test.ts",
     only: "beginLogin() does not expose a token a failed peer clear left behind",
   },
+  // ---- review regressions
+  {
+    name: "empty re-load lease check removed",
+    file: "src/client.ts",
+    find: "          // MUTATION ANCHOR: empty re-load validation.\n          this.assertLease(lease);",
+    replace: "          // MUTATION ANCHOR: empty re-load validation.",
+    test: "tests/review-regressions.test.ts",
+    only: "leaves the new login alone when its delayed re-read comes back empty",
+  },
+  {
+    name: "peer adoption from per-tab storage",
+    file: "src/client.ts",
+    find: '    if (this.lifecycleIdentity !== "shared-credential") return false;',
+    replace: "",
+    test: "tests/review-regressions.test.ts",
+    only: "does not adopt a newer token of the same subject from per-tab storage",
+  },
+  {
+    name: "peer adoption of an older token",
+    file: "src/client.ts",
+    find: "    if (latest.expiresAt <= current.expiresAt) return false;",
+    replace: "",
+    test: "tests/review-regressions.test.ts",
+    only: "does not adopt an older token or another subject from shared storage",
+  },
+  {
+    name: "peer adoption across subjects",
+    file: "src/client.ts",
+    find: "    return subjectOf(current) === subjectOf(latest);",
+    replace: "    return true;",
+    test: "tests/review-regressions.test.ts",
+    only: "does not adopt an older token or another subject from shared storage",
+  },
+  {
+    name: "no-cors refusal removed",
+    file: "src/client.ts",
+    find: '    if (request.mode === "no-cors") {',
+    replace: "    if (false) {",
+    test: "tests/review-regressions.test.ts",
+    only: "refuses no-cors before sending anything",
+  },
+  {
+    name: "retry on a caller-owned Authorization",
+    file: "src/client.ts",
+    find: "      !callerOwnsAuthorization &&\n",
+    replace: "",
+    test: "tests/review-regressions.test.ts",
+    only: "does not rotate its own token for a 401 on the caller's Authorization",
+  },
 ];
 
 let failures = 0;

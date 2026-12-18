@@ -5,7 +5,7 @@ import {
   MESSAGE_MAX_AGE,
   type CrossTabHandle,
 } from "./crosstab.js";
-import { isExpired, isExpiring, nowSeconds } from "./jwt.js";
+import { decodeJwtPayload, isExpired, isExpiring, nowSeconds } from "./jwt.js";
 import {
   AuthError,
   LoginTransactionError,
@@ -146,6 +146,11 @@ function claimedLifecycleIdentity(storage: TokenStorage): LifecycleIdentity | nu
   if (sm.kind === "memory") return "per-tab";
   if (sm.kind === "cookie") return "shared-credential";
   return null;
+}
+
+function subjectOf(token: StoredToken): string | null {
+  const sub = decodeJwtPayload(token.accessToken)?.sub;
+  return typeof sub === "string" ? sub : null;
 }
 
 /**
@@ -1316,6 +1321,8 @@ export class PyOidcAuthClient {
         if (!latest) {
           // The session disappeared underneath us while we held the lock. Same
           // transition: block, invalidate every lease, clear, announce.
+          // MUTATION ANCHOR: empty re-load validation.
+          this.assertLease(lease);
           await this.endSessionLocally("refresh-token-rejected", {
             expiredReason: "cleared-during-refresh",
             // `start` is the credential this operation loaded before taking
@@ -1433,7 +1440,11 @@ export class PyOidcAuthClient {
         // login what it finds is the new session's token.
         // MUTATION ANCHOR: refresh 401 branch validation.
         this.assertLease(lease);
-        if (latest && latest.sessionVersion !== current.sessionVersion) {
+        if (
+          latest &&
+          latest.sessionVersion !== current.sessionVersion &&
+          this.isPeerSuccessor(current, latest)
+        ) {
           this.degraded = null;
           this.emit({
             type: "token-refreshed",
@@ -1636,6 +1647,17 @@ export class PyOidcAuthClient {
    * recomputes `sessionVersion` from the access token, so a storage plugin or
    * a peer cannot choose what this tab believes its session to be.
    */
+  /**
+   * Whether a different stored token can be a peer's rotation of `current`.
+   * A different fingerprint alone could equally be the previous account or a
+   * predecessor this tab failed to overwrite.
+   */
+  private isPeerSuccessor(current: StoredToken, latest: StoredToken): boolean {
+    if (this.lifecycleIdentity !== "shared-credential") return false;
+    if (latest.expiresAt <= current.expiresAt) return false;
+    return subjectOf(current) === subjectOf(latest);
+  }
+
   private adoptObservedSession(
     token: StoredToken | null,
     options: { established?: boolean } = {},
